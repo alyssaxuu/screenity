@@ -66,7 +66,7 @@ If you’re thinking of building a commercial product from this, feel free to [r
 
 > ❗️ Note that the license has changed to [GPLv3](https://github.com/alyssaxuu/screenity/blob/master/LICENSE) for the current MV3 version (Screenity version 3.0.0 and higher). Make sure to read the license and the [Terms of Service](https://screenity.io/en/terms/) regarding intellectual property.
 
-1. Check if your [Node.js](https://nodejs.org/) version is >= **14**.
+1. Use [Node.js](https://nodejs.org/) **20.19+** on the 20.x line, **22.13+** on the 22.x line, or **24 or newer**.
 2. Clone this repository.
 3. Run `npm install` to install dependencies.
 4. Run `npm start` to start the local development server.
