@@ -154,13 +154,27 @@ export const getCameraStream = async (
     const VIRTUAL_CAM_LOADED_TIMEOUT_MS = 12000;
     await new Promise((resolve) => {
       let settled = false;
+      let timeoutId;
       const finish = async () => {
         if (settled) return;
         settled = true;
         cleanup();
-        await video.play().catch((err) => {
+        let playTimeoutId;
+        try {
+          await Promise.race([
+            video.play(),
+            new Promise((_, reject) => {
+              playTimeoutId = setTimeout(
+                () => reject(new Error("Camera video.play() timed out")),
+                5000,
+              );
+            }),
+          ]);
+        } catch (err) {
           console.error("❌ Error during video.play():", err);
-        });
+        } finally {
+          clearTimeout(playTimeoutId);
+        }
         await new Promise((r) => setTimeout(r, 100));
         const canvas = offScreenCanvasRef?.current;
         if (!canvas) {
@@ -211,7 +225,7 @@ export const getCameraStream = async (
 
       // Bounded fallback for virtual cams that never deliver metadata.
       // Proceed with default 1280x720; real frames are picked up later.
-      const timeoutId = setTimeout(() => {
+      timeoutId = setTimeout(() => {
         if (settled) return;
         console.warn(
           "[Screenity] Camera loadedmetadata timeout (likely virtual camera); proceeding with defaults",
