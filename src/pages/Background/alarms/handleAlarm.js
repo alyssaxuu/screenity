@@ -6,6 +6,7 @@ import {
   isVideoReadyForEarlierTake,
 } from "../recording/recordingHelpers.js";
 import { sweepRecorderTabs } from "../recording/sweepRecorderTabs.js";
+import { START_WATCH_ALARM, checkStartWatch } from "../recording/startWatchdog.js";
 import { diagEvent } from "../../utils/diagnosticLog";
 import { lifecycle } from "../../utils/lifecycleLog";
 import { chunksStore } from "../recording/chunkHandler";
@@ -109,6 +110,10 @@ const handleTabMessaging = async (tab) => {
 let _lastKeepaliveTickAt = 0;
 
 export const handleAlarm = async (alarm) => {
+  if (alarm.name === START_WATCH_ALARM) {
+    await checkStartWatch();
+    return;
+  }
   if (alarm.name === RESUME_RETRY_ALARM) {
     await tryResumePendingUploads({ trigger: "retry-alarm" });
     return;

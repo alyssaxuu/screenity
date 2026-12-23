@@ -34,6 +34,7 @@ import Welcome from "./layout/Welcome";
 import {
   runProPopupOnboardingIfNeeded,
   runProCameraOnboardingIfNeeded,
+  cancelProOnboarding,
 } from "./onboarding/proOnboarding";
 
 import { contentStateContext } from "../context/ContentState";
@@ -349,6 +350,10 @@ const PopupContainer = (props) => {
     contentState.wasLoggedIn,
     pillRef.current,
   ]);
+
+  // Closing the popup unmounts this component, so the effect below never
+  // re-runs with popupOpen false; tear the tour down on unmount instead.
+  useEffect(() => () => cancelProOnboarding("popup-closed"), []);
 
   useEffect(() => {
     const isPro = Boolean(contentState.isLoggedIn && contentState.isSubscribed);

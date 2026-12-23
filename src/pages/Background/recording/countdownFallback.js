@@ -68,6 +68,17 @@ export const noteCountdownStarted = async (countdownId = null) => {
   scheduleFallback(FALLBACK_AFTER_COUNTDOWN_STARTED_MS, countdownId);
 };
 
+// The fallback stands in for a missing countdown-finished. Once it lands the
+// real start is under way and can take longer than the timer on a slow device;
+// a second start then wipes the recorder's backend ref.
+export const noteCountdownFinished = (countdownId = null) => {
+  const key = countdownId || "legacy";
+  const timer = fallbackTimers.get(key);
+  if (timer === undefined) return;
+  clearTimeout(timer);
+  fallbackTimers.delete(key);
+};
+
 // SW-death recovery. setTimeout dies with the service worker and
 // chrome.alarms clamps to ~30s, so on BG startup we re-fire the
 // fallback dispatch synchronously if the deadline already passed.

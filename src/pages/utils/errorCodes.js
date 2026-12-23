@@ -25,6 +25,11 @@ export const REC_START_CAMERA_BUSY = "REC_START_CAMERA_BUSY";
 export const REC_START_CAMERA_NOTFOUND = "REC_START_CAMERA_NOTFOUND";
 // The take recorded nothing (header-only). Not a recorder fault.
 export const REC_START_EMPTY_TAKE = "REC_START_EMPTY_TAKE";
+// The start never reached ready-to-record: a step stalled or the picker
+// stayed open.
+export const REC_START_STALLED = "REC_START_STALLED";
+export const REC_START_PICKER_TIMEOUT = "REC_START_PICKER_TIMEOUT";
+export const REC_START_SESSION_THREW = "REC_START_SESSION_THREW";
 
 export const REC_RUN_STREAM_END = "REC_RUN_STREAM_END";
 export const REC_RUN_MEMORY = "REC_RUN_MEMORY";

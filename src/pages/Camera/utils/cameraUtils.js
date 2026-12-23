@@ -152,15 +152,50 @@ export const getCameraStream = async (
     // up front, listen via addEventListener on both metadata and
     // unmute, cap at 12s so paused source apps don't hang the spinner.
     const VIRTUAL_CAM_LOADED_TIMEOUT_MS = 12000;
+    // play() stays pending until the first frame arrives, so a source
+    // that never sends one would hang finish() past the cap above.
+    const PLAY_TIMEOUT_MS = 5000;
     await new Promise((resolve) => {
       let settled = false;
+      // Declared before finish() can run: the sync-race path calls it
+      // before the fallback timer is set.
+      let timeoutId = null;
       const finish = async () => {
         if (settled) return;
         settled = true;
         cleanup();
-        await video.play().catch((err) => {
+        let playTimeoutId = null;
+        try {
+          await Promise.race([
+            video.play(),
+            new Promise((_, reject) => {
+              playTimeoutId = setTimeout(() => {
+                const err = new Error("video.play() timed out");
+                err.name = "PlayTimeoutError";
+                reject(err);
+              }, PLAY_TIMEOUT_MS);
+            }),
+          ]);
+        } catch (err) {
           console.error("❌ Error during video.play():", err);
-        });
+          if (err?.name === "PlayTimeoutError") {
+            try {
+              chrome.runtime.sendMessage({
+                type: "diag-forward",
+                event: "recorder-camera-play-timeout",
+                data: {
+                  readyState: video.readyState,
+                  videoWidth: video.videoWidth,
+                  videoHeight: video.videoHeight,
+                  trackMuted: !!videoTrack?.muted,
+                  trackLabel: String(videoTrack?.label || "").slice(0, 80),
+                },
+              });
+            } catch {}
+          }
+        } finally {
+          clearTimeout(playTimeoutId);
+        }
         await new Promise((r) => setTimeout(r, 100));
         const canvas = offScreenCanvasRef?.current;
         if (!canvas) {
@@ -211,7 +246,7 @@ export const getCameraStream = async (
 
       // Bounded fallback for virtual cams that never deliver metadata.
       // Proceed with default 1280x720; real frames are picked up later.
-      const timeoutId = setTimeout(() => {
+      timeoutId = setTimeout(() => {
         if (settled) return;
         console.warn(
           "[Screenity] Camera loadedmetadata timeout (likely virtual camera); proceeding with defaults",

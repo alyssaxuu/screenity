@@ -5,7 +5,12 @@ import {
   messageDispatcher,
 } from "../../messaging/messageRouter";
 import { hydrateDiagnosticLog, diagEvent } from "../utils/diagnosticLog";
-import { runMicRecoveryScan } from "../CloudRecorder/micRecovery";
+import {
+  runMicRecoveryScan,
+  setMicRecoveryReporter,
+} from "../CloudRecorder/micRecovery";
+import { micRecoveryFields } from "../CloudRecorder/micOutcome";
+import { emitRecordingTelemetry } from "./recording/emitRecordingTelemetry";
 import { initCountdownFallback } from "./recording/countdownFallback";
 import { initKeepAwake } from "./recording/keepAwake";
 import { initLifecycleObserver } from "./lifecycleObserver";
@@ -18,6 +23,12 @@ import { initUninstallSurvey } from "./utils/uninstallSurvey";
 import { initRecorderHostWatch } from "./offscreen/hostWatch";
 import { isActiveRecorderAlive } from "./offscreen/recorderHost";
 import { noteSwStart, reportStaleTake } from "./recording/staleTakeReport";
+
+// Set before any listener or alarm can start a scan, or that pass never
+// reaches prod telemetry.
+setMicRecoveryReporter((marker, res) =>
+  emitRecordingTelemetry("recording_forensic_event", micRecoveryFields(marker, res))
+);
 
 // Don't tear down an in-flight start on SW restart: a fresh start is
 // mid-setup (recorder tab not loaded yet), not dead. Mirrors the alarm

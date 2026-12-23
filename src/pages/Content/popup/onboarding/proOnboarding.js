@@ -57,6 +57,9 @@ let pendingStartTimer = null;
 let cancelPendingStartListeners = null;
 let onboardingInProgress = false;
 let pendingStartToken = 0;
+// Bumped by cancelProOnboarding so a start still awaiting storage or the
+// popup's elements gives up instead of opening the tour on a closed popup.
+let teardownGeneration = 0;
 
 const logDebug = (event, payload = {}) => {
   if (!DEBUG) return;
@@ -482,6 +485,20 @@ const buildInstantStep = (element, copy) => ({
 const shouldMarkSeen = (abortReason) =>
   abortReason == null || abortReason === "dismissed";
 
+const finishRun = () => {
+  const run = activeRun;
+  if (!run) return;
+  clearDriverUiState(run.root);
+  if (typeof run.stopObserver === "function") run.stopObserver();
+  activeDriver = null;
+  activeRun = null;
+  onboardingInProgress = false;
+  run.onFinish?.({
+    cameraStepShown: Boolean(run.cameraStepShown),
+    shouldMarkSeen: shouldMarkSeen(run.abortReason),
+  });
+};
+
 const destroyActive = (abortReason = "external") => {
   if (!activeRun) return;
   if (!activeRun.abortReason) activeRun.abortReason = abortReason;
@@ -495,6 +512,17 @@ const destroyActive = (abortReason = "external") => {
   try {
     activeDriver.destroy();
   } catch {}
+  // driver.js skips onDestroyed while the first step is still fading in.
+  finishRun();
+};
+
+// PopupContainer calls this on unmount: closing never re-renders with popupOpen
+// false, so the tour's overlay and popover would stay on the page.
+export const cancelProOnboarding = (abortReason = "popup-closed") => {
+  teardownGeneration += 1;
+  clearScheduledStart();
+  if (activeRun) destroyActive(abortReason);
+  else onboardingInProgress = false;
 };
 
 const setModalStep = (enabled) => {
@@ -635,20 +663,13 @@ const startDriver = ({ steps, root, getState, onFinish, copy }) => {
 
       logStepState("popover_render", options?.state?.activeStep, options);
     },
-    onDestroyed: async (element, step, options) => {
-      const run = activeRun;
-      clearDriverUiState(root);
-      if (run && typeof run.stopObserver === "function") run.stopObserver();
-
-      activeDriver = null;
-      activeRun = null;
-      onboardingInProgress = false;
-
+    // Overlay click and Escape.
+    onDestroyStarted: () => {
+      destroyActive("dismissed");
+    },
+    onDestroyed: (element, step, options) => {
       logStepState("destroyed", step, options);
-      run?.onFinish?.({
-        cameraStepShown: Boolean(run?.cameraStepShown),
-        shouldMarkSeen: shouldMarkSeen(run?.abortReason),
-      });
+      finishRun();
     },
   });
 
@@ -681,8 +702,7 @@ export const runProPopupOnboardingIfNeeded = async ({
   const copy = getOnboardingText();
 
   if (!popupOpen || !isPro || !isLoggedIn) {
-    clearScheduledStart();
-    if (activeDriver) destroyActive("popup-closed");
+    cancelProOnboarding("popup-closed");
     return;
   }
 
@@ -710,6 +730,7 @@ export const runProPopupOnboardingIfNeeded = async ({
 
   const startDelayMs = forceStart ? 0 : IDLE_START_DELAY_MS;
   const token = ++pendingStartToken;
+  const generation = teardownGeneration;
   if (!forceStart) {
     cancelPendingStartListeners = addInteractionCancelListeners(root, () => {
       clearScheduledStart();
@@ -730,6 +751,7 @@ export const runProPopupOnboardingIfNeeded = async ({
     if (latestSkip) return;
     if (await isRecordingNow()) return;
     if (await hasSeenOnboarding(CORE_KEY)) return;
+    if (generation !== teardownGeneration) return;
 
     onboardingInProgress = true;
 
@@ -756,6 +778,9 @@ export const runProPopupOnboardingIfNeeded = async ({
       copy,
       includeCamera,
     });
+
+    // Cancelled while waiting; the cancel already reset onboardingInProgress.
+    if (generation !== teardownGeneration) return;
 
     if (!steps.length) {
       onboardingInProgress = false;
@@ -818,6 +843,7 @@ export const runProCameraOnboardingIfNeeded = async ({
     return;
   }
   if (!cameraEnabled) return;
+  const generation = teardownGeneration;
   if (await hasSeenOnboarding(CAMERA_KEY)) return;
   if (pendingStartTimer || onboardingInProgress || activeDriver) return;
 
@@ -825,6 +851,7 @@ export const runProCameraOnboardingIfNeeded = async ({
   if (!isElementVisible(cameraEl)) return;
 
   setTimeout(() => {
+    if (generation !== teardownGeneration) return;
     if (
       shouldSkip({
         root,

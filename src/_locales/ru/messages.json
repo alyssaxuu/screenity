@@ -839,6 +839,10 @@
     "message": "Микрофон отключен",
     "description": "Заголовок всплывающего окна отключенного микрофона"
   },
+  "micNoResponseToast": {
+    "message": "Микрофон не отвечает, запись идёт без него",
+    "description": "Toast when the microphone never answered at start and the take records without it"
+  },
   "noShowAgain": {
     "message": "Не показывать снова",
     "description": "Кнопка 'Не показывать снова'"
@@ -1559,10 +1563,6 @@
     "message": "Fast MP4",
     "description": "WebCodecs recorder toggle label"
   },
-  "webcodecsFailedOffToast": {
-    "message": "Fast MP4 ошибка — выкл",
-    "description": "WebCodecs failure auto-disable toast"
-  },
   "proOnboardingWelcomeTitle": {
     "message": "Добро пожаловать в расширение Screenity Pro",
     "description": "Pro onboarding welcome step title"
@@ -1632,7 +1632,7 @@
     "description": "Toast when the last part of a recording could not be written to disk"
   },
   "toastStorageLow": {
-    "message": "Заканчивается место для хранения. При длинных записях загрузка может работать менее надёжно.",
+    "message": "Заканчивается место в хранилище. Длинная запись может остановиться раньше.",
     "description": "Toast shown when available storage drops below the warning threshold during recording"
   },
   "toastAudioCaptureDegraded": {
@@ -1640,7 +1640,7 @@
     "description": "Toast shown when the audio recorder is stopped early because the audio buffer limit was reached"
   },
   "toastNetworkOffline": {
-    "message": "Сеть недоступна. Загрузка приостановлена. Фрагменты экрана сохраняются локально.",
+    "message": "Нет подключения к сети. Запись сохраняется на этом устройстве и загрузится, когда связь восстановится.",
     "description": "Toast shown when the browser goes offline during a cloud recording upload"
   },
   "toastLocalCopyIncomplete": {
@@ -1953,6 +1953,14 @@
     "message": "Больше не показывать",
     "description": "Side button: start the recording and stop prompting about unsaved recordings."
   },
+  "interruptedRecordingModalTitle": {
+    "message": "Ваша последняя запись прервалась",
+    "description": "Title of the modal shown when starting a recording while an interrupted (crashed) recording can still be recovered."
+  },
+  "interruptedRecordingModalDescription": {
+    "message": "Она остановилась до сохранения, но её ещё можно восстановить. Новая запись её удалит.",
+    "description": "Body of the interrupted-recording modal. Buttons: Record anyway, Restore last recording."
+  },
   "teleprompterLabel": {
     "message": "Телесуфлёр",
     "description": "Switch label: opens the floating teleprompter window"
@@ -2222,5 +2230,21 @@
   "micReconnectingTooltip": {
     "message": "Микрофон отключён. Пробуем подключиться снова…",
     "description": "Toolbar mic button tooltip while the recorder is getting the same microphone back during a recording"
+  },
+  "trashedProjectNewVideoToast": {
+    "message": "Видео, в которое вы добавляли записи, находится в корзине, поэтому эта запись сохранится как новое видео.",
+    "description": "Toast at the start of a take whose saved project (open Multi session or 'Adding to' video) is in Trash; the take becomes a new video instead"
+  },
+  "missingProjectNewVideoToast": {
+    "message": "Видео, в которое вы добавляли записи, больше недоступно, поэтому эта запись сохранится как новое видео.",
+    "description": "Toast at the start of a take whose saved project (open Multi session or 'Adding to' video) was deleted or belongs to another account; the take becomes a new video instead"
+  },
+  "downloadNoRecordingToast": {
+    "message": "Не удалось найти запись для скачивания.",
+    "description": "Editor toast when Download finds no saved recording in the browser"
+  },
+  "downloadStillRecordingToast": {
+    "message": "Эта запись ещё сохраняется. Попробуйте снова через минуту.",
+    "description": "Editor toast when Download is clicked while the recording file is still being written"
   }
 }

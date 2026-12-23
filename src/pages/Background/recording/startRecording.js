@@ -126,8 +126,12 @@ const _startRecordingInner = async (caller, countdownId) => {
     // this async dispatch reads storage. Do not revive that failed start.
     const countdownDispatch = caller === "countdown-finished" ||
       caller === "countdownFallback" || caller === "countdownFallback-sw-restart";
+    // Both countdown dispatchers check `recording` before an async hop, and
+    // the other one may have gone live since. A second start would clear the
+    // live take's backend ref.
     if ((typeof countdownId === "string" && countdownId && countdownId !== activeCountdownId) ||
-      (countdownDispatch && pendingRecording === false && !restarting)) {
+      (countdownDispatch && pendingRecording === false && !restarting) ||
+      (countdownDispatch && recording && !restarting)) {
       if (consumedClaim) releaseAttemptClaim(recordingAttemptId).catch(() => {});
       releaseStartRecordingGuard();
       return;
@@ -447,7 +451,6 @@ const _startRecordingInner = async (caller, countdownId) => {
           "micActive",
           "instantMode",
           "backgroundEffectsActive",
-          "recordedTabDomain",
           "pendingClickBeacon",
         ]),
         chrome.tabs.query({}).catch(() => []),
@@ -509,7 +512,6 @@ const _startRecordingInner = async (caller, countdownId) => {
         backgroundEffectsActive: startContext.backgroundEffectsActive,
         tabsCount: startContext.tabsCount,
         windowsCount: startContext.windowsCount,
-        recordedTabDomain: extras?.recordedTabDomain || null,
       });
     } catch {}
   })();
@@ -559,6 +561,9 @@ const _startRecordingInner = async (caller, countdownId) => {
           "lastRecordingError",
           "lastStartEndedAt",
           "recordingStoppedAt",
+          "recorderStartReceipt",
+          "lastTakeFrameDrop",
+          "activeRecorderTakeId",
         ]);
       } catch {}
       const judged = judgeStartRecheck(snap, startDispatchedAt, Date.now());

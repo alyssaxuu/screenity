@@ -1,4 +1,4 @@
-import React, { useContext, useRef, useEffect, useState } from "react";
+import React, { useCallback, useContext, useRef, useEffect, useState } from "react";
 
 import PopupContainer from "./popup/PopupContainer";
 import Toolbar from "./toolbar/Toolbar";
@@ -248,13 +248,15 @@ const Wrapper = () => {
     }));
   }, [shadowRef.current]);
 
-  useEffect(() => {
-    if (!regionCaptureRef.current) return;
+  // A callback ref, so a remounted region frame reaches contentState at once.
+  const setRegionCaptureRef = useCallback((el) => {
+    regionCaptureRef.current = el;
+    if (!el) return;
     setContentState((prevContentState) => ({
       ...prevContentState,
-      regionCaptureRef: regionCaptureRef.current,
+      regionCaptureRef: el,
     }));
-  }, [regionCaptureRef.current]);
+  }, []);
 
   // The iframe unmounts with the popup, so drop the loaded flag with it.
   // Otherwise the next open would post into a window that hasn't loaded yet.
@@ -361,7 +363,8 @@ const Wrapper = () => {
             display: "none",
             visibility: "hidden",
           }}
-          ref={regionCaptureRef}
+          key={contentState.regionFrameKey || 0}
+          ref={setRegionCaptureRef}
           src={
             contentState.isSubscribed
               ? chrome.runtime.getURL("cloudrecorder.html?injected=true")

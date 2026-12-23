@@ -2,6 +2,10 @@
 // throttle on region recordings. Handles hang off window.__SCREENITY_KEEPALIVE.
 (function () {
   try {
+    // The injected cloudrecorder iframe sits hidden in every tab the toolbar was
+    // opened in, and CloudRecorder arms its own keepalive at start. Arming here too
+    // runs an idle loopback call per tab and holds the shared lock a take needs.
+    if (new URLSearchParams(window.location.search).has("injected")) return;
     var KA = (window.__SCREENITY_KEEPALIVE =
       window.__SCREENITY_KEEPALIVE || {});
     KA.startedAt = Date.now();

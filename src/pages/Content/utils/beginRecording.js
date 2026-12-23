@@ -74,7 +74,36 @@ export const beginRecording = async (state, source) => {
           .set({ unsavedRecordingPromptDismissed: Date.now() })
           .catch(() => {});
         beginStreaming(state, source);
-      }
+      },
+      // Escape just closes, without jumping to the other tab.
+      () => {}
+    );
+    return;
+  }
+  // A take cut off by a crash: the user never saw it, and starting deletes it.
+  if (unsaved?.interrupted?.fileName && typeof state.openModal === "function") {
+    const { fileName } = unsaved.interrupted;
+    state.openModal(
+      chrome.i18n.getMessage("interruptedRecordingModalTitle"),
+      chrome.i18n.getMessage("interruptedRecordingModalDescription"),
+      chrome.i18n.getMessage("unsavedRecordingModalAction"),
+      chrome.i18n.getMessage("restoreRecording"),
+      () => {
+        beginStreaming(state, source);
+      },
+      () => {
+        chrome.runtime
+          .sendMessage({ type: "restore-recording", fileName })
+          .catch(() => {});
+      },
+      null,
+      null,
+      null,
+      false,
+      false,
+      () => {},
+      // Escape just closes: it must neither delete the take nor open the editor.
+      () => {}
     );
     return;
   }

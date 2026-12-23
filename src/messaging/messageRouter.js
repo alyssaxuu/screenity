@@ -36,6 +36,17 @@ export const messageDispatcher = (message, sender, sendResponse) => {
   }
 };
 
+// A service worker never receives its own runtime.sendMessage. This runs the
+// handler registered in this context and resolves with its response.
+export const dispatchLocal = (message) =>
+  new Promise((resolve) => {
+    if (!handlers[message?.type]) {
+      resolve(undefined);
+      return;
+    }
+    messageDispatcher(message, {}, resolve);
+  });
+
 export const messageRouter = () => {
   chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     const result = messageDispatcher(message, sender, sendResponse);

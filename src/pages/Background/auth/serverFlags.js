@@ -7,6 +7,9 @@
 // verify field (under user.flags) -> storage key
 const FLAG_KEYS = {
   cloud4kRecording: "cloud4kRecording",
+  // Mac cloud camera on hardware beside the screen; false turns it off
+  // (hwSlotProbe.js).
+  macCameraHardware: "macCameraHardware",
 };
 
 // Account settings that only apply to subscribers. Non-subscribers keep their

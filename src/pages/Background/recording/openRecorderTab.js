@@ -16,6 +16,8 @@ import { pushWithRetry } from "./pushWithRetry";
 import { sweepRecorderTabs } from "./sweepRecorderTabs";
 import { claimedOverFor } from "./attemptLock";
 import { applyRetentionPlan } from "./recordingRetention";
+import { dispatchLocal } from "../../../messaging/messageRouter";
+import { noteStartWatchStep } from "./startWatchdog";
 import {
   holdForPreviousRecorder,
   readPreviousRecorderState,
@@ -35,6 +37,7 @@ const openRecorderTab = async (
     activeTabId: activeTab?.id || null,
   });
   let switchTab = true;
+  void noteStartWatchStep("recorder-opening");
 
   const endLogin = perfSpan("BG.openRecorderTab loginWithWebsite");
   const { authenticated, subscribed, cached, transient, error: authError } = await loginWithWebsite({ force: true });
@@ -113,14 +116,13 @@ const openRecorderTab = async (
         "[Screenity][BG] openRecorderTab: offscreen create failed",
         err,
       );
-      chrome.runtime
-        .sendMessage({
-          type: "recording-error",
-          error: "stream-error",
-          why: "offscreen create failed: " + String(err?.message || err),
-          errorCode: "REC_START_NO_OFFSCREEN",
-        })
-        .catch(() => {});
+      // The worker does not hear its own runtime.sendMessage.
+      await dispatchLocal({
+        type: "recording-error",
+        error: "stream-error",
+        why: "offscreen create failed: " + String(err?.message || err),
+        errorCode: "REC_START_NO_OFFSCREEN",
+      });
       return;
     }
     // offscreen:true routes sendMessageRecord to the offscreen doc; set before
@@ -139,6 +141,7 @@ const openRecorderTab = async (
       tabCaptureTabId: isTabCapture ? activeTab.id : null,
     });
     traceStep("recorderOffscreenCreated");
+    void noteStartWatchStep("recorder-created");
     perfMark("BG.openRecorderTab offscreen-loaded.send");
     const loadedMsg = {
       type: "loaded",
@@ -194,20 +197,19 @@ const openRecorderTab = async (
     active: switchTab,
   });
   endTabCreate({ tabId: tab?.id });
+  void noteStartWatchStep("recorder-created");
   // tabs.create can fulfill with no id in rare MV3 states (window-closed, profile-locked)
   if (!tab || typeof tab.id !== "number") {
     console.error(
       "[Screenity][BG] openRecorderTab: tabs.create returned no usable tab",
       tab,
     );
-    chrome.runtime
-      .sendMessage({
-        type: "recording-error",
-        error: "stream-error",
-        why: "recorder tab create returned no id",
-        errorCode: "REC_START_NO_TAB",
-      })
-      .catch(() => {});
+    await dispatchLocal({
+      type: "recording-error",
+      error: "stream-error",
+      why: "recorder tab create returned no id",
+      errorCode: "REC_START_NO_TAB",
+    });
     return;
   }
 
@@ -296,7 +298,7 @@ const openRecorderTab = async (
             }
           : {}),
       };
-      console.warn(
+      console.log(
         "[Screenity][openRecorderTab] loadedMsg",
         JSON.stringify({
           isRegion,
@@ -397,6 +399,7 @@ export const startRecorderSession = async (request, tabId = null) => {
   } catch (err) {
     console.warn("[Screenity][BG] previous recorder gate failed", err);
   }
+  void noteStartWatchStep("previous-take-released");
   try {
     const reset = leftoverProjectReset(
       await chrome.storage.local.get(["projectId", "recordingToScene", "multiMode"]),

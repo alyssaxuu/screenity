@@ -144,6 +144,12 @@ const CameraWrap = (props) => {
           (!contentState.instantMode || contentState.multiMode)) ||
         contentState.onboarding));
 
+  // Each camera.html is its own document and camera stream (about 20 MB), so a tab
+  // first reached mid-take with the bubble hidden loads none. Kept once loaded, so
+  // later shows stay instant.
+  const frameWantedRef = useRef(false);
+  if (!hidden) frameWantedRef.current = true;
+
   return (
     <div
       style={{
@@ -190,21 +196,23 @@ const CameraWrap = (props) => {
       >
         <div className="camera-grab"></div>
         <CameraToolbar />
-        <iframe
-          style={{
-            width: "100%",
-            height: "100%",
-            borderRadius: "50%",
-            outline: "none",
-            border: "none",
-            pointerEvents: "none",
-          }}
-          className={`screenity-iframe${
-            contentState.cameraFlipped ? " camera-flipped" : ""
-          }`}
-          src={chrome.runtime.getURL("camera.html")}
-          allow="camera; microphone"
-        ></iframe>
+        {frameWantedRef.current && (
+          <iframe
+            style={{
+              width: "100%",
+              height: "100%",
+              borderRadius: "50%",
+              outline: "none",
+              border: "none",
+              pointerEvents: "none",
+            }}
+            className={`screenity-iframe${
+              contentState.cameraFlipped ? " camera-flipped" : ""
+            }`}
+            src={chrome.runtime.getURL("camera.html")}
+            allow="camera; microphone"
+          ></iframe>
+        )}
       </Rnd>
     </div>
   );

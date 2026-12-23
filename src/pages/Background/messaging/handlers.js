@@ -6,6 +6,7 @@ import { perfMark, perfSpan } from "../../utils/perfMarks";
 import { HELP_LINKS, HELP_CENTER_URL } from "../../utils/helpLinks";
 import { awaitStartStages, getStartFlowTrace } from "../../utils/startFlowTrace";
 import { sendWhenTabReady } from "../tabManagement/sendWhenTabReady";
+import { ensureContentUi } from "../utils/executeScripts";
 import { focusWindowForPicker } from "../tabManagement/focusWindowForPicker";
 import {
   focusTab,
@@ -18,7 +19,7 @@ import {
 import { startAfterCountdown, startRecording } from "../recording/startRecording";
 import { awaitEditorRegistration } from "../recording/editorRegistration";
 import { withAttemptLock, ATTEMPT_STATE_KEYS, isAttemptSuperseded, claimRecordingAttempt, releaseAttemptClaim } from "../recording/attemptLock";
-import { noteCountdownStarted } from "../recording/countdownFallback";
+import { noteCountdownStarted, noteCountdownFinished } from "../recording/countdownFallback";
 import { cancelCountdownForStop } from "../recording/stopDuringCountdown";
 import {
   handleStopRecordingTab,
@@ -34,9 +35,18 @@ import { cancelRecording, handleDismiss } from "../recording/cancelRecording";
 import { handleDismissRecordingTab } from "../recording/discardRecording";
 import { sendMessageRecord } from "../recording/sendMessageRecord";
 import { acquireStreamForOffscreen } from "../offscreen/acquireStream";
+import { notePickerToStorage } from "../../utils/acquireDisplayMedia";
 import { registerProxyStorageHandlers } from "../offscreen/proxyStorageHandlers";
 import { ensureRemuxOffscreen } from "../offscreen/ensureRemuxOffscreen";
 import { closeHostIfEmpty } from "../offscreen/recorderHost";
+import {
+  armStartWatch,
+  disarmStartWatch,
+  noteStartWatchStep,
+  noteStartFrameError,
+  reportFailedStart,
+  reportContentStuck,
+} from "../recording/startWatchdog";
 import {
   holdNoticeFromFinishingTake,
   initHeldNoticeDelivery,
@@ -70,7 +80,11 @@ import {
   checkAvailableMemory,
 } from "../utils/browserHelpers";
 import { requestDownload, downloadIndexedDB } from "../utils/downloadHelpers";
-import { restoreRecording, checkRestore } from "../recording/restoreRecording";
+import {
+  restoreRecording,
+  checkRestore,
+  findInterruptedTake,
+} from "../recording/restoreRecording";
 import {
   checkCloudRestore,
   restoreCloudRecording,
@@ -83,6 +97,7 @@ import {
 import { emitRecordingTelemetry } from "../recording/emitRecordingTelemetry";
 import { FIRST_CHUNK_WATCHDOG_ALARM, RECORDER_KEEPALIVE_ALARM } from "../alarms/alarmConstants";
 import { desktopCapture } from "../recording/desktopCapture";
+import { checkProGate } from "../auth/proGate";
 import {
   videoReady,
   isVideoReadyForEarlierTake,
@@ -1141,6 +1156,7 @@ export const setupHandlers = () => {
     lastDesktopCaptureAt = now;
 
     try {
+      await armStartWatch().catch(() => {});
       await desktopCapture({
         ...message,
         ...(sender?.tab?.id != null ? { initiatingTabId: sender.tab.id } : {}),
@@ -1152,6 +1168,13 @@ export const setupHandlers = () => {
       }, 1000);
     }
   });
+  registerMessage("check-pro-gate", () =>
+    checkProGate({
+      login: loginWithWebsite,
+      storage: chrome.storage.local,
+      cloud: CLOUD_FEATURES_ENABLED,
+    }),
+  );
   registerMessage("start-recorder-keepalive-alarm", async () => {
     try {
       await chrome.alarms.create(RECORDER_KEEPALIVE_ALARM, {
@@ -1351,6 +1374,18 @@ export const setupHandlers = () => {
   });
 
   registerMessage("offscreen-diag", async (message) => {
+    // A start that dies on a recorder-frame error leaves no other trace in the zip.
+    const src = message?.source;
+    if (src === "window.error" || src === "unhandledrejection") {
+      const p = message.payload || {};
+      void noteStartFrameError(`${src}: ${p.message ?? p.reason ?? ""}`);
+      diagEvent("frame-error", {
+        src,
+        msg: String(p.message ?? p.reason ?? "").slice(0, 200),
+        at: p.filename ? `${String(p.filename).split("/").pop()}:${p.lineno}:${p.colno}` : null,
+        stack: p.stack ? String(p.stack).split("\n").slice(0, 4).join("\n").slice(0, 400) : null,
+      });
+    }
     if (!DEBUG_FLOW) return { ok: true };
     let payloadStr;
     try {
@@ -1406,12 +1441,20 @@ export const setupHandlers = () => {
         ]);
         initiatingTabId = recordingUiTabId || null;
       }
-      const result = await acquireStreamForOffscreen({
-        mode: message.mode,
-        sources: message.sources,
-        initiatingTabId,
-        targetTabId: message.targetTabId,
-      });
+      // Only the screen mode shows a picker; tab and camera answer at once.
+      const picker = message.mode === "screen";
+      if (picker) notePickerToStorage({ openAt: Date.now() });
+      let result;
+      try {
+        result = await acquireStreamForOffscreen({
+          mode: message.mode,
+          sources: message.sources,
+          initiatingTabId,
+          targetTabId: message.targetTabId,
+        });
+      } finally {
+        if (picker) notePickerToStorage({ doneAt: Date.now() });
+      }
       return { ok: true, ...result };
     } catch (err) {
       return { ok: false, error: err?.message || String(err) };
@@ -1421,7 +1464,14 @@ export const setupHandlers = () => {
     handleRestart(message, sender),
   );
   registerMessage("handle-dismiss", (message) => handleDismiss(message));
-  registerMessage("reset-active-tab", () => resetActiveTab(false));
+  registerMessage("start-stuck-content", (message) =>
+    reportContentStuck({ state: message?.state }),
+  );
+  registerMessage("reset-active-tab", () => {
+    // The recorder has its stream: startRecording's own re-check takes over.
+    void disarmStartWatch();
+    return resetActiveTab(false);
+  });
   registerMessage("reset-active-tab-restart", (message) =>
     resetActiveTabRestart(message),
   );
@@ -1662,6 +1712,7 @@ export const setupHandlers = () => {
         started: true,
       },
     });
+    noteCountdownFinished(message?.countdownId || null);
     startAfterCountdown("countdown-finished", message?.countdownId || null);
     return { ok: true };
   });
@@ -1669,7 +1720,10 @@ export const setupHandlers = () => {
 
   registerMessage(
     "get-streaming-data",
-    async (message, sender) => await handleGetStreamingData(message, sender),
+    async (message, sender) => {
+      void noteStartWatchStep("streaming-data");
+      return await handleGetStreamingData(message, sender);
+    },
   );
   registerMessage("cancel-recording", (message) => cancelRecording(message));
   registerMessage("stop-recording-tab", (message, sender, sendResponse) => {
@@ -1836,9 +1890,17 @@ export const setupHandlers = () => {
   // user acknowledges an unsaved previous recording before replacing it.
   registerMessage("unsaved-retained-recording", async () => {
     const entry = await unsavedRetained();
-    return entry
-      ? { hasUnsaved: true, tabId: entry.tabId, recordingId: entry.recordingId }
-      : { hasUnsaved: false };
+    if (entry) {
+      return { hasUnsaved: true, tabId: entry.tabId, recordingId: entry.recordingId };
+    }
+    // Not gated on "Don't show again": that dismissed the open-editor prompt, and
+    // a take the user never saw is a different loss.
+    const interrupted = await findInterruptedTake().catch(() => null);
+    if (interrupted) {
+      diagEvent("interrupted-take-found", { sizeKb: Math.round(interrupted.size / 1024) });
+      return { hasUnsaved: false, interrupted: { fileName: interrupted.fileName } };
+    }
+    return { hasUnsaved: false };
   });
 
   // Bring the unsaved recording's editor forward so it can be downloaded.
@@ -1952,7 +2014,11 @@ export const setupHandlers = () => {
       });
       return;
     }
-    if (message?.error !== "stream-ended") noteTakeFailed(message?.__takeId);
+    if (message?.error !== "stream-ended") {
+      noteTakeFailed(message?.__takeId);
+      await reportFailedStart(message);
+      await disarmStartWatch();
+    }
     await handleRecordingError(message);
     if (message?.error === "stream-ended") return;
     await clearRecordingSessionSafe("recording-error", {
@@ -1998,6 +2064,12 @@ export const setupHandlers = () => {
   registerMessage("screenity-permissions-loaded", relayToSenderTab);
   registerMessage("screenity-site-policy", relayToSenderTab);
   registerMessage("screenity-permissions", relayToSenderTab);
+  // From the content stub, when its tab is shown (Content/stub.js).
+  registerMessage("load-content-ui", async (message, sender) => {
+    const tabId = sender?.tab?.id;
+    if (typeof tabId !== "number" || sender.frameId !== 0) return { ok: false };
+    return { ok: await ensureContentUi(tabId) };
+  });
   registerMessage(
     "recording-complete",
     async (message, sender) => {
@@ -2342,6 +2414,7 @@ export const setupHandlers = () => {
         sendResponse({ success: false, message: "Cloud features disabled" });
         return true;
       }
+      await noteStartWatchStep("project-create");
       const { authenticated, subscribed, user } = await loginWithWebsite({ force: true });
 
       if (!authenticated) {
@@ -2355,6 +2428,7 @@ export const setupHandlers = () => {
       }
 
       const response = await handleCreateVideoProject(message);
+      void noteStartWatchStep("project-created");
       sendResponse(response);
 
       return true;

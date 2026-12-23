@@ -52,6 +52,7 @@ export class Mp4MuxerWrapper {
 
   private videoTimestampOffsetUs: number | null = null;
   private audioTimestampOffsetUs: number | null = null;
+  private _audioPrimingUs = 0;
   private lastVideoTimestampUs = 0;
   private lastAudioTimestampUs = 0;
 
@@ -345,6 +346,7 @@ export class Mp4MuxerWrapper {
       muxFirstAddHadConfig: this._stats.firstAddHadConfig,
       muxBytesWritten: this._stats.bytesWritten,
       muxAudioAdds: this._stats.audioAdds,
+      muxAudioPrimingUs: this._audioPrimingUs,
       muxAudioTrackOpen: !!this.audioSource && !this._audioClosed,
       muxAudioIdleClosed: this._stats.audioIdleClosed,
       muxAudioDurationFallbacks: this._stats.audioDurationFallbacks,
@@ -354,6 +356,15 @@ export class Mp4MuxerWrapper {
   // No-op: WebCodecsRecorder already subtracts paused time; double-subtract
   // would break monotonicity. Kept for API compat.
   setPausedOffset(_offsetUs: number) {}
+
+  // Priming goes before 0, written as an edit list. Dropping the packets instead
+  // plays early in QuickTime and Safari, which skip 2112 samples when there is no
+  // edit list. Set once per file: a mid-take rebuild closes the old encoder
+  // unflushed, and the new one's priming fills that gap.
+  setAudioPrimingUs(primingUs: number) {
+    this._audioPrimingUs = primingUs;
+    this.lastAudioTimestampUs = -primingUs;
+  }
 
   setAudioOffset(offsetUs: number) {
     this.audioTimestampOffsetUs = offsetUs;
@@ -434,7 +445,7 @@ export class Mp4MuxerWrapper {
           this.warn(`[MUX] audio ts drift accum=${next} vs chunk.ts=${expectedAccum} (delta=${drift}us)`);
         }
       }
-      return next;
+      return last;
     }
 
     if (typeof timestampUs !== "number") {

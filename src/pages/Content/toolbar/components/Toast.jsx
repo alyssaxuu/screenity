@@ -16,6 +16,9 @@ const Toast = () => {
   const [contentState, setContentState] = useContext(contentStateContext);
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState("");
+  // A new key per toast: Radix only restarts the timer when the duration
+  // changes, so a second 5s toast closed on the first one's clock.
+  const [toastKey, setToastKey] = useState(0);
   // useState(() => fn) treats fn as a lazy initializer and stores its return,
   // so the default must return a function or `trigger` ends up undefined.
   const noop = () => {};
@@ -41,6 +44,7 @@ const Toast = () => {
     }
     quietRef.current = Boolean(opts?.quietWhileRecording);
     setTitle(title);
+    setToastKey((key) => key + 1);
     setOpen(true);
     // Keep trigger callable even when a toast is opened without an action.
     setTrigger(() => (typeof action === "function" ? action : noop));
@@ -88,6 +92,7 @@ const Toast = () => {
   return (
     <ToastEl.Provider swipeDirection="down" duration={toastDuration}>
       <ToastEl.Root
+        key={toastKey}
         className="ToastRoot"
         open={open}
         onOpenChange={setOpen}

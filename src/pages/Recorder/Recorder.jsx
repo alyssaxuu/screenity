@@ -2,6 +2,7 @@ import React, { useEffect, useState, useRef } from "react";
 import {
   createMintGuard,
   resolveTabCaptureFallback,
+  shouldUseCapturePicker,
 } from "./tabStreamMint";
 import { createDebugLogger } from "../utils/recorderDebug";
 import { selectMimeType, getCodecLabel, buildTrackSnapshot } from "../utils/recorderCodec";
@@ -59,6 +60,7 @@ import { getUserMediaWithFallback } from "../utils/mediaDeviceFallback";
 import { startAudioStream as acquireMicStream } from "../utils/startAudioStream";
 import { shouldAcquireMicAtStart } from "../utils/micAcquisitionPolicy";
 import { attachAudioContextWatchdog } from "../utils/audioContextWatchdog";
+import { createMixAudioContext } from "../utils/createMixAudioContext";
 import { beginFinalizeHeartbeat } from "../utils/finalizeHeartbeat";
 import { IS_OFFSCREEN_HOST } from "../utils/recordingHost";
 import { sendSystemAudioGuidanceToast } from "../utils/systemAudioGuidance";
@@ -79,7 +81,11 @@ import {
   shouldUseDisplayMediaForScreen,
   screenSurfaceSwitching,
 } from "../utils/screenCaptureMode";
-import { acquireDisplayMediaWithFocusRetry } from "../utils/acquireDisplayMedia";
+import {
+  acquireDisplayMediaWithFocusRetry,
+  notePickerToStorage,
+} from "../utils/acquireDisplayMedia";
+import { settleWithin } from "../utils/settleWithin";
 import { chooseWriter } from "./recorderStorage/chooseWriter";
 import { chooseReader } from "./recorderStorage/chooseReader";
 import {
@@ -95,7 +101,7 @@ import {
   shouldWriteMicRecoveredEvent,
 } from "../utils/systemAudioDrop";
 import { perfMark, perfSpan } from "../utils/perfMarks";
-import { markStartProgress } from "../utils/startProgress";
+import { markStartProgress, noteStartReceipt } from "../utils/startProgress";
 import {
   computeMicDropElapsedMs,
   buildMicDropInWindowEvent,
@@ -277,8 +283,11 @@ const Recorder = () => {
   const streamingDataTimeout = useRef(null);
   const loadedAt = useRef(0);
   const startGateTimeout = useRef(null);
+  const startGateHeartbeat = useRef(null);
   // 12s: cold SW wake-ups on Windows Chrome can take several seconds; 8s was too tight.
   const START_GATE_TIMEOUT_MS = 12000;
+  // Counted from when the display stream is in hand; a wedged audio service never answers.
+  const MIC_JOIN_TIMEOUT_MS = 12000;
   const streamingDataRetryTimer = useRef(null);
   // resetGateState clears streamingDataReceivedAt, so a push retry landing after a
   // failed start re-ran capture and started a recording the SW had already torn
@@ -316,7 +325,11 @@ const Recorder = () => {
       streamingDataTimeout.current = null;
     }
     try {
-      startStreaming(JSON.parse(dataStr));
+      startStreaming(JSON.parse(dataStr)).catch((err) => {
+        slLog("start-streaming-threw", { err: String(err?.message || err).slice(0, 120) });
+        resetGateState();
+        sendRecordingError("Failed to start streaming: " + String(err));
+      });
     } catch (e) {
       slLog("apply-streaming-data-error", {
         err: String(e?.message || e).slice(0, 120),
@@ -1356,6 +1369,13 @@ const Recorder = () => {
 
   function armStartGateTimeout() {
     clearStartGateTimeout();
+    // The background fails a start that shows no progress for 2.5s, well inside
+    // this gate's 12s. Stamp while waiting so the gate's own error is what ends it.
+    markStartProgress("start-deferred");
+    startGateHeartbeat.current = setInterval(
+      () => markStartProgress("start-deferred"),
+      2000,
+    );
     startGateTimeout.current = setTimeout(() => {
       if (!startRequested.current) return;
       const readiness = getStreamReadiness();
@@ -1383,6 +1403,10 @@ const Recorder = () => {
       clearTimeout(startGateTimeout.current);
       startGateTimeout.current = null;
     }
+    if (startGateHeartbeat.current) {
+      clearInterval(startGateHeartbeat.current);
+      startGateHeartbeat.current = null;
+    }
   }
 
   function resetGateState() {
@@ -1404,16 +1428,22 @@ const Recorder = () => {
         hasRecorder: recorder.current !== null,
         isStarting: isStarting.current,
       });
+      noteStartReceipt(
+        recorder.current !== null ? "bail-recorder-exists" : "bail-starting",
+        { takeId: currentTakeId() || null },
+      );
       return;
     }
     if (isRestarting.current) {
       pendingStartAfterRestart.current = true;
       slLog("requestStart-queued-restart");
+      noteStartReceipt("queued-restart", { takeId: currentTakeId() || null });
       debug("Queued start request while restarting");
       return;
     }
     if (startRequested.current) {
       slLog("requestStart-bail-already-requested");
+      noteStartReceipt("bail-requested", { takeId: currentTakeId() || null });
       return;
     }
 
@@ -1429,9 +1459,13 @@ const Recorder = () => {
     const readiness = getStreamReadiness();
     if (readiness.ready) {
       slLog("requestStart-immediate", readiness);
+      noteStartReceipt("immediate", { takeId: currentTakeId() || null });
       startRecording();
     } else {
       slLog("requestStart-deferred", readiness);
+      noteStartReceipt(`deferred-${readiness.reason || "unknown"}`, {
+        takeId: currentTakeId() || null,
+      });
       armStartGateTimeout();
     }
   }
@@ -2227,6 +2261,9 @@ const Recorder = () => {
           audioChannels: audioBusChannels.current,
           enableAudio: hasAudioTrack,
           videoEncoderConfig: selectedVideoConfig,
+          // Sound and picture count from one start. Otherwise each counts from its
+          // own first packet, and the sound's comes first, so it plays late.
+          startEpochMs: hasAudioTrack ? performance.now() : undefined,
           containerKind,
           debug: DEBUG_RECORDER,
           // Sidecar the decoderConfig for a future orphan-recovery path.
@@ -2656,23 +2693,12 @@ const Recorder = () => {
                   await startRecording({ forceMediaRecorder: true });
                 } catch (e) {
                   debugError("In-session swap startRecording threw", e);
-                  chrome.runtime.sendMessage({
-                    type: "show-toast",
-                    message:
-                      chrome.i18n.getMessage("webcodecsFailedOffToast"),
-                  });
                   sendRecordingError(errStr);
                 }
               })();
               return;
             }
 
-            if (!transient) {
-              chrome.runtime.sendMessage({
-                type: "show-toast",
-                message: chrome.i18n.getMessage("webcodecsFailedOffToast"),
-              });
-            }
             sendRecordingError(errStr);
           },
           onStop: async () => {
@@ -2721,10 +2747,6 @@ const Recorder = () => {
             ...(webcodecsFailureMarked
               ? {}
               : { lastWebCodecsFailureCode: "start-failed" }),
-          });
-          chrome.runtime.sendMessage({
-            type: "show-toast",
-            message: chrome.i18n.getMessage("webcodecsFailedOffToast"),
           });
           dimensionLock.current?.stop().catch(() => {});
           dimensionLock.current = null;
@@ -3069,10 +3091,6 @@ const Recorder = () => {
         await chrome.storage.local.set({
           lastWebCodecsFailureAt: Date.now(),
           lastWebCodecsFailureCode: "start-exception",
-        });
-        chrome.runtime.sendMessage({
-          type: "show-toast",
-          message: chrome.i18n.getMessage("webcodecsFailedOffToast"),
         });
       }
       sendRecordingError(String(err));
@@ -4682,7 +4700,7 @@ const Recorder = () => {
     }
 
     perfMark("Recorder pre-audio-setup");
-    aCtx.current = new AudioContext();
+    aCtx.current = createMixAudioContext();
     // A mid-recording AudioContext "interrupted" (macOS audio-server restart,
     // exclusive-audio grab, Energy Saver) silently encodes a muted gap; watchdog logs+resumes.
     attachAudioContextWatchdog(aCtx.current, "Recorder");
@@ -4692,7 +4710,20 @@ const Recorder = () => {
 
     // Mic was kicked off in parallel above (micPromise); just await it now.
     const endMicJoin = perfSpan("Recorder startAudioStream(mic).join");
-    const micstream = await micPromise;
+    const micJoin = await settleWithin(micPromise, MIC_JOIN_TIMEOUT_MS);
+    // A mic that never answers degrades like one that refused: record without it.
+    if (micJoin.timedOut) {
+      slLog("mic-join-timeout");
+      micPromise.then((s) => s?.getTracks().forEach((t) => t.stop())).catch(() => {});
+      chrome.runtime
+        .sendMessage({
+          type: "show-toast",
+          message: chrome.i18n.getMessage("micNoResponseToast"),
+          timeout: 8000,
+        })
+        .catch(() => {});
+    }
+    const micstream = micJoin.timedOut ? null : micJoin.value;
     endMicJoin({ hasMic: Boolean(micstream) });
     endMicPar({ hasMic: Boolean(micstream) });
     helperAudioStream.current = micstream;
@@ -5145,6 +5176,15 @@ const Recorder = () => {
     tryStartIfReady();
   }
 
+  // startStream is not awaited by its callers; a throw must still end the start.
+  function startStreamOrFail(...args) {
+    startStream(...args).catch((err) => {
+      slLog("start-stream-threw", { err: String(err?.message || err).slice(0, 120) });
+      resetGateState();
+      sendRecordingError("Failed to start stream: " + String(err));
+    });
+  }
+
   async function startStreaming(data) {
     perfMark("Recorder startStreaming.enter");
     startTabKeepAlive();
@@ -5176,11 +5216,19 @@ const Recorder = () => {
 
     // macOS + Chrome 141+ routes screen capture through getDisplayMedia for
     // system audio. See utils/screenCaptureMode.js.
-    const { forceDisplayMediaScreen, macSystemAudioCapture } =
-      await chrome.storage.local.get([
-        "forceDisplayMediaScreen",
-        "macSystemAudioCapture",
-      ]);
+    const {
+      forceDisplayMediaScreen,
+      macSystemAudioCapture,
+      tabPreferred: tabPreferredNow,
+    } = await chrome.storage.local.get([
+      "forceDisplayMediaScreen",
+      "macSystemAudioCapture",
+      "tabPreferred",
+    ]);
+    // The mount-time read of tabPreferred is async; don't route on a stale ref.
+    if (typeof tabPreferredNow === "boolean") {
+      tabPreferred.current = tabPreferredNow;
+    }
     const screenDisplayMediaMode = shouldUseDisplayMediaForScreen({
       forceDisplayMediaScreen,
       macSystemAudioCapture,
@@ -5192,14 +5240,21 @@ const Recorder = () => {
       ensureTabMint(data);
       if (data.recordingType === "camera") {
         debug("Streaming camera recording");
-        startStream(data, null, null, permissions, permissions2);
+        startStreamOrFail(data, null, null, permissions, permissions2);
       } else if (
-        // Region is always direct tab capture; never show the
-        // picker. Old !isTab.current check raced isTab=true from the
-        // "loaded" message and could fall through to chooseDesktopMedia.
-        !isTab.current &&
-        data.recordingType !== "region"
+        shouldUseCapturePicker({
+          recordingType: data.recordingType,
+          isTab: isTab.current,
+          tabPreferred: tabPreferred.current,
+        })
       ) {
+        if (tabPreferred.current) {
+          // What `loaded` sets under tabPreferred, in case it ran before the read
+          // above and marked this a tab take.
+          isTab.current = false;
+          recordedTabId.current = null;
+          tabID.current = null;
+        }
         if (IS_OFFSCREEN_HOST || screenDisplayMediaMode) {
           // Offscreen docs can't consume a chrome.desktopCapture streamId
           // (AbortError "Error starting tab capture", esp. on Windows), so the
@@ -5208,7 +5263,7 @@ const Recorder = () => {
           debug("screen capture via getDisplayMedia (offscreen or mac+141)");
           slLog("getDisplayMedia-screen-route");
           chrome.storage.local.set({ lastScreenCaptureApi: "getDisplayMedia" });
-          startStream(data, null, null, permissions, permissions2, {
+          startStreamOrFail(data, null, null, permissions, permissions2, {
             useDisplayMedia: true,
           });
           return;
@@ -5254,7 +5309,7 @@ const Recorder = () => {
             );
             return;
           }
-          startStream(
+          startStreamOrFail(
             data,
             response.streamId,
             { canRequestAudioTrack: response.canRequestAudioTrack },
@@ -5262,10 +5317,12 @@ const Recorder = () => {
             permissions2
           );
         } else {
+          notePickerToStorage({ openAt: Date.now() });
           chrome.desktopCapture.chooseDesktopMedia(
             captureTypes,
             null,
             (streamId, options) => {
+              notePickerToStorage({ doneAt: Date.now() });
               slLog("chooseDesktopMedia-picked", { hasStreamId: !!streamId });
               debug("chooseDesktopMedia callback", { streamId, options });
               if (
@@ -5278,7 +5335,7 @@ const Recorder = () => {
                 sendRecordingError("User cancelled the modal", true);
                 return;
               } else {
-                startStream(data, streamId, options, permissions, permissions2);
+                startStreamOrFail(data, streamId, options, permissions, permissions2);
               }
             },
           );
@@ -5296,7 +5353,7 @@ const Recorder = () => {
           );
           return;
         }
-        startStream(data, tabStreamId, null, permissions, permissions2);
+        startStreamOrFail(data, tabStreamId, null, permissions, permissions2);
       }
     } catch (err) {
       debugError("startStreaming() error", err);

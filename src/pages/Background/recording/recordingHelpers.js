@@ -415,7 +415,7 @@ const pushStreamingData = async (dataStr, takeId) => {
         err: String(err?.message || err).slice(0, 120),
       });
       if (attempt === backoffMs.length - 1) {
-        console.warn("handleGetStreamingData: all push attempts failed", err);
+        console.log("handleGetStreamingData: all push attempts failed", err);
       }
     }
   }
@@ -439,7 +439,7 @@ export const handleGetStreamingData = async (message) => {
   const data = await getStreamingData();
   // micActive decides whether a mic stream, and so a separated audio recorder,
   // exists at all; it was only observable from the offscreen document's console.
-  console.warn("[Screenity][BG] streaming-data mic", {
+  console.log("[Screenity][BG] streaming-data mic", {
     micActive: data?.micActive,
     defaultAudioInput: data?.defaultAudioInput || null,
     systemAudio: data?.systemAudio,

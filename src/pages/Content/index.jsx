@@ -6,8 +6,9 @@ import React from "react";
 import { createRoot } from "react-dom/client";
 import Content from "./Content";
 
-// Idempotency: content script is injected via manifest AND by
-// executeScripts() on session start; both mounts would double-fire.
+// Idempotency: the service worker injects this (ensureContentUi in
+// executeScripts.js) and setup pages load it by script tag; a second mount
+// would double-fire.
 if (window.__screenityContentBootstrapped) {
 } else {
   window.__screenityContentBootstrapped = true;

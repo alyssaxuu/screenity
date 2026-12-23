@@ -74,7 +74,7 @@ export const discardOffscreenDocuments = async ({
   // The same for a take in the host document, named by the id its frame stamps.
   onlyTakeId = null,
 } = {}) => {
-  console.warn("[Screenity][discardOffscreenDocuments]", { reason, flush, shouldFinalize, stack: new Error().stack });
+  console.log("[Screenity][discardOffscreenDocuments]", { reason, flush, shouldFinalize, stack: new Error().stack });
   const endFlush = perfSpan("BG.offscreen discardOffscreenDocuments", { reason, flush });
   const described = await readOffscreenContexts();
   if (described.host) {

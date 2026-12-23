@@ -839,6 +839,10 @@
     "message": "마이크 비활성화됨",
     "description": "Microphone disabled toast title"
   },
+  "micNoResponseToast": {
+    "message": "마이크가 응답하지 않아 마이크 없이 녹화합니다",
+    "description": "Toast when the microphone never answered at start and the take records without it"
+  },
   "noShowAgain": {
     "message": "다시 표시하지 않음",
     "description": "Don't show again button"
@@ -1559,10 +1563,6 @@
     "message": "Fast MP4",
     "description": "WebCodecs recorder toggle label"
   },
-  "webcodecsFailedOffToast": {
-    "message": "Fast MP4 실패 — 꺼짐",
-    "description": "WebCodecs failure auto-disable toast"
-  },
   "proOnboardingWelcomeTitle": {
     "message": "Screenity Pro 확장 프로그램에 오신 것을 환영합니다",
     "description": "Pro onboarding welcome step title"
@@ -1632,7 +1632,7 @@
     "description": "Toast when the last part of a recording could not be written to disk"
   },
   "toastStorageLow": {
-    "message": "저장 공간이 부족합니다. 긴 녹화에서는 업로드 안정성이 떨어질 수 있습니다.",
+    "message": "저장 공간이 부족해지고 있습니다. 긴 녹화는 일찍 중지될 수 있습니다.",
     "description": "Toast shown when available storage drops below the warning threshold during recording"
   },
   "toastAudioCaptureDegraded": {
@@ -1640,7 +1640,7 @@
     "description": "Toast shown when the audio recorder is stopped early because the audio buffer limit was reached"
   },
   "toastNetworkOffline": {
-    "message": "네트워크가 오프라인입니다. 업로드를 일시 중지했습니다. 화면 조각은 로컬에 저장됩니다.",
+    "message": "오프라인 상태입니다. 녹화는 이 기기에 저장되고 있으며 다시 연결되면 업로드됩니다.",
     "description": "Toast shown when the browser goes offline during a cloud recording upload"
   },
   "toastLocalCopyIncomplete": {
@@ -1953,6 +1953,14 @@
     "message": "다시 표시하지 않기",
     "description": "Side button: start the recording and stop prompting about unsaved recordings."
   },
+  "interruptedRecordingModalTitle": {
+    "message": "마지막 녹화가 중단되었습니다",
+    "description": "Title of the modal shown when starting a recording while an interrupted (crashed) recording can still be recovered."
+  },
+  "interruptedRecordingModalDescription": {
+    "message": "저장되기 전에 멈췄지만 아직 복구할 수 있습니다. 새 녹화를 시작하면 삭제됩니다.",
+    "description": "Body of the interrupted-recording modal. Buttons: Record anyway, Restore last recording."
+  },
   "teleprompterLabel": {
     "message": "텔레프롬프터",
     "description": "Switch label: opens the floating teleprompter window"
@@ -2222,5 +2230,21 @@
   "micReconnectingTooltip": {
     "message": "마이크 연결이 끊어졌습니다. 다시 연결하는 중…",
     "description": "Toolbar mic button tooltip while the recorder is getting the same microphone back during a recording"
+  },
+  "trashedProjectNewVideoToast": {
+    "message": "추가하던 동영상이 휴지통에 있어서 이 녹화는 새 동영상으로 저장됩니다.",
+    "description": "Toast at the start of a take whose saved project (open Multi session or 'Adding to' video) is in Trash; the take becomes a new video instead"
+  },
+  "missingProjectNewVideoToast": {
+    "message": "추가하던 동영상을 더 이상 사용할 수 없어서 이 녹화는 새 동영상으로 저장됩니다.",
+    "description": "Toast at the start of a take whose saved project (open Multi session or 'Adding to' video) was deleted or belongs to another account; the take becomes a new video instead"
+  },
+  "downloadNoRecordingToast": {
+    "message": "다운로드할 녹화를 찾지 못했습니다.",
+    "description": "Editor toast when Download finds no saved recording in the browser"
+  },
+  "downloadStillRecordingToast": {
+    "message": "이 녹화는 아직 저장 중입니다. 잠시 후 다시 시도해 주세요.",
+    "description": "Editor toast when Download is clicked while the recording file is still being written"
   }
 }

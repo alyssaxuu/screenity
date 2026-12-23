@@ -839,6 +839,10 @@
     "message": "Microfon desactivat",
     "description": "Títol del missatge emergent amb el microfon deshabilitat"
   },
+  "micNoResponseToast": {
+    "message": "El micròfon no ha respost, s'enregistra sense",
+    "description": "Toast when the microphone never answered at start and the take records without it"
+  },
   "noShowAgain": {
     "message": "No tornis a mostrar",
     "description": "Botó de no tornis a mostrar"
@@ -1559,10 +1563,6 @@
     "message": "Fast MP4",
     "description": "WebCodecs recorder toggle label"
   },
-  "webcodecsFailedOffToast": {
-    "message": "Fast MP4 fallat — off",
-    "description": "WebCodecs failure auto-disable toast"
-  },
   "proOnboardingWelcomeTitle": {
     "message": "Benvingut/da a l'extensió Screenity Pro",
     "description": "Pro onboarding welcome step title"
@@ -1632,7 +1632,7 @@
     "description": "Toast when the last part of a recording could not be written to disk"
   },
   "toastStorageLow": {
-    "message": "Queda poc espai d'emmagatzematge. La fiabilitat de la pujada pot empitjorar en enregistraments llargs.",
+    "message": "Queda poc espai d'emmagatzematge. Una gravació llarga es podria aturar abans d'hora.",
     "description": "Toast shown when available storage drops below the warning threshold during recording"
   },
   "toastAudioCaptureDegraded": {
@@ -1640,7 +1640,7 @@
     "description": "Toast shown when the audio recorder is stopped early because the audio buffer limit was reached"
   },
   "toastNetworkOffline": {
-    "message": "Sense connexió. La pujada està en pausa. Els fragments de pantalla es desen localment.",
+    "message": "No tens connexió. La gravació es desa en aquest dispositiu i es pujarà quan et tornis a connectar.",
     "description": "Toast shown when the browser goes offline during a cloud recording upload"
   },
   "toastLocalCopyIncomplete": {
@@ -1953,6 +1953,14 @@
     "message": "No ho tornis a mostrar",
     "description": "Side button: start the recording and stop prompting about unsaved recordings."
   },
+  "interruptedRecordingModalTitle": {
+    "message": "La teva última gravació es va interrompre",
+    "description": "Title of the modal shown when starting a recording while an interrupted (crashed) recording can still be recovered."
+  },
+  "interruptedRecordingModalDescription": {
+    "message": "Es va aturar abans de desar-se, però encara la pots recuperar. Si comences una gravació nova, s'esborrarà.",
+    "description": "Body of the interrupted-recording modal. Buttons: Record anyway, Restore last recording."
+  },
   "teleprompterLabel": {
     "message": "Teleprompter",
     "description": "Switch label: opens the floating teleprompter window"
@@ -2222,5 +2230,21 @@
   "micReconnectingTooltip": {
     "message": "Micròfon desconnectat. S'està intentant tornar a connectar…",
     "description": "Toolbar mic button tooltip while the recorder is getting the same microphone back during a recording"
+  },
+  "trashedProjectNewVideoToast": {
+    "message": "El vídeo al qual afegies escenes és a la Paperera, així que aquesta gravació es desarà com a vídeo nou.",
+    "description": "Toast at the start of a take whose saved project (open Multi session or 'Adding to' video) is in Trash; the take becomes a new video instead"
+  },
+  "missingProjectNewVideoToast": {
+    "message": "El vídeo al qual afegies escenes ja no està disponible, així que aquesta gravació es desarà com a vídeo nou.",
+    "description": "Toast at the start of a take whose saved project (open Multi session or 'Adding to' video) was deleted or belongs to another account; the take becomes a new video instead"
+  },
+  "downloadNoRecordingToast": {
+    "message": "No hem trobat cap gravació per descarregar.",
+    "description": "Editor toast when Download finds no saved recording in the browser"
+  },
+  "downloadStillRecordingToast": {
+    "message": "Aquesta gravació encara s'està desant. Torna-ho a provar d'aquí a un moment.",
+    "description": "Editor toast when Download is clicked while the recording file is still being written"
   }
 }

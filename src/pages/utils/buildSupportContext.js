@@ -226,6 +226,34 @@ export const buildSupportContext = async (opts = {}) => {
           );
           if (hasEditorOpen && !hasEditorReady) ctx.editorHandoff = "incomplete";
 
+          // Audio health from the whole session: the last-30 tail is all
+          // stop-time events, so a mid-recording audio problem never shows there.
+          const evs = (name) => last.events.filter((ev) => ev.e === name);
+          const silent = evs("recorder-audio-silent-30s")[0];
+          if (silent) {
+            ctx.audioSilentAtMs = String(silent.t);
+            const sd = silent.d || {};
+            const quiet = Object.keys(sd.sources || {}).join("+");
+            if (quiet) ctx.audioSources = quiet.slice(0, 20);
+            if (sd.audioContextState) {
+              ctx.audioCtxAtSilence = String(sd.audioContextState).slice(0, 20);
+            }
+            if (sd.micTrackState?.readyState) {
+              ctx.micTrack = `${sd.micTrackState.readyState}${sd.micTrackState.muted ? "/muted" : ""}`;
+            }
+            if (sd.sysTrackState?.readyState) {
+              ctx.sysTrack = `${sd.sysTrackState.readyState}${sd.sysTrackState.muted ? "/muted" : ""}`;
+            }
+            if (evs("recorder-audio-recovered").length) ctx.audioRecovered = "1";
+          }
+          const dev = evs("recorder-devicechange-mid-recording");
+          if (dev.length) ctx.devicechange = String(dev[0].n || 1);
+          const intr = evs("audiocontext-resumed")[0];
+          if (intr) ctx.ctxInterruptedMs = String(intr.d?.interruptedForMs ?? "");
+          if (evs("recorder-system-audio-track-ended").length) {
+            ctx.sysAudioEnded = "1";
+          }
+
           // Last 30 events as "name@msFromSessionStart". Just the
           // sequence, no payloads.
           const recent = last.events.slice(-30);

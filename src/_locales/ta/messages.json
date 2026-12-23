@@ -839,6 +839,10 @@
     "message": "மைக்ரோஃபோன் முடக்கப்பட்டுள்ளது",
     "description": "மைக்ரோஃபோன் முடக்கப்பட்டுள்ளது விளக்க தலைப்பு"
   },
+  "micNoResponseToast": {
+    "message": "மைக்ரோஃபோன் பதிலளிக்கவில்லை, அது இல்லாமல் பதிவுசெய்கிறது",
+    "description": "Toast when the microphone never answered at start and the take records without it"
+  },
   "noShowAgain": {
     "message": "மீண்டும் காட்ட விரும்பாதே",
     "description": "மீண்டும் காட்ட விரும்பாதே பொது"
@@ -1559,10 +1563,6 @@
     "message": "வேகமான MP4",
     "description": "WebCodecs recorder toggle label"
   },
-  "webcodecsFailedOffToast": {
-    "message": "Fast MP4 தோல்வி — ஆஃப்",
-    "description": "WebCodecs failure auto-disable toast"
-  },
   "proOnboardingWelcomeTitle": {
     "message": "Screenity Pro நீட்டிப்புக்கு வரவேற்கிறோம்",
     "description": "Pro onboarding welcome step title"
@@ -1632,7 +1632,7 @@
     "description": "Toast when the last part of a recording could not be written to disk"
   },
   "toastStorageLow": {
-    "message": "சேமிப்பகம் குறைந்து வருகிறது. நீண்ட பதிவுகளுக்கு பதிவேற்ற நம்பகத்தன்மை குறையலாம்.",
+    "message": "சேமிப்பிடம் குறைந்து வருகிறது. நீண்ட பதிவு முன்கூட்டியே நிற்கலாம்.",
     "description": "Toast shown when available storage drops below the warning threshold during recording"
   },
   "toastAudioCaptureDegraded": {
@@ -1640,7 +1640,7 @@
     "description": "Toast shown when the audio recorder is stopped early because the audio buffer limit was reached"
   },
   "toastNetworkOffline": {
-    "message": "நெட்வொர்க் ஆஃப்லைனில் உள்ளது. பதிவேற்றம் இடைநிறுத்தப்பட்டது. திரைத் துண்டுகள் உள்ளூரில் சேமிக்கப்படுகின்றன.",
+    "message": "நீங்கள் ஆஃப்லைனில் உள்ளீர்கள். உங்கள் பதிவு இந்தச் சாதனத்தில் சேமிக்கப்படுகிறது, மீண்டும் இணைந்ததும் பதிவேற்றப்படும்.",
     "description": "Toast shown when the browser goes offline during a cloud recording upload"
   },
   "toastLocalCopyIncomplete": {
@@ -1953,6 +1953,14 @@
     "message": "மீண்டும் காட்ட வேண்டாம்",
     "description": "Side button: start the recording and stop prompting about unsaved recordings."
   },
+  "interruptedRecordingModalTitle": {
+    "message": "உங்கள் கடைசி பதிவு இடையில் நின்றுவிட்டது",
+    "description": "Title of the modal shown when starting a recording while an interrupted (crashed) recording can still be recovered."
+  },
+  "interruptedRecordingModalDescription": {
+    "message": "சேமிக்கப்படுவதற்கு முன் அது நின்றது, ஆனால் இன்னும் மீட்டெடுக்கலாம். புதிய பதிவைத் தொடங்கினால் அது நீக்கப்படும்.",
+    "description": "Body of the interrupted-recording modal. Buttons: Record anyway, Restore last recording."
+  },
   "teleprompterLabel": {
     "message": "டெலிப்ராம்ப்டர்",
     "description": "Switch label: opens the floating teleprompter window"
@@ -2222,5 +2230,21 @@
   "micReconnectingTooltip": {
     "message": "மைக் துண்டிக்கப்பட்டது. மீண்டும் இணைக்க முயற்சிக்கிறது…",
     "description": "Toolbar mic button tooltip while the recorder is getting the same microphone back during a recording"
+  },
+  "trashedProjectNewVideoToast": {
+    "message": "நீங்கள் சேர்த்துக்கொண்டிருந்த வீடியோ குப்பையில் உள்ளது, எனவே இந்தப் பதிவு புதிய வீடியோவாகச் சேமிக்கப்படும்.",
+    "description": "Toast at the start of a take whose saved project (open Multi session or 'Adding to' video) is in Trash; the take becomes a new video instead"
+  },
+  "missingProjectNewVideoToast": {
+    "message": "நீங்கள் சேர்த்துக்கொண்டிருந்த வீடியோ இனி கிடைக்கவில்லை, எனவே இந்தப் பதிவு புதிய வீடியோவாகச் சேமிக்கப்படும்.",
+    "description": "Toast at the start of a take whose saved project (open Multi session or 'Adding to' video) was deleted or belongs to another account; the take becomes a new video instead"
+  },
+  "downloadNoRecordingToast": {
+    "message": "பதிவிறக்க எந்தப் பதிவும் கிடைக்கவில்லை.",
+    "description": "Editor toast when Download finds no saved recording in the browser"
+  },
+  "downloadStillRecordingToast": {
+    "message": "இந்தப் பதிவு இன்னும் சேமிக்கப்படுகிறது. சிறிது நேரத்தில் மீண்டும் முயற்சிக்கவும்.",
+    "description": "Editor toast when Download is clicked while the recording file is still being written"
   }
 }

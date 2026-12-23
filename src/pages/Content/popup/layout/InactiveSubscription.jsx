@@ -53,9 +53,13 @@ const InactiveSubscription = ({
               marginBottom: "20px",
             }}
           >
-            {chrome.i18n.getMessage("inactiveSubscriptionDescription") ||
-              "Your Screenity Pro subscription is inactive."}
-            <br />
+            {hasSubscribedBefore && (
+              <>
+                {chrome.i18n.getMessage("inactiveSubscriptionDescription") ||
+                  "Your Screenity Pro subscription is inactive."}
+                <br />
+              </>
+            )}
             {hasSubscribedBefore
               ? chrome.i18n.getMessage("inactiveSubscriptionReactivation") ||
                 "Please reactivate to resume access."

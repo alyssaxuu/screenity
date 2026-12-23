@@ -839,6 +839,10 @@
     "message": "Mikrofon wyłączony",
     "description": "Tytuł modalnego komunikatu o wyłączonym mikrofonie"
   },
+  "micNoResponseToast": {
+    "message": "Mikrofon nie odpowiada, nagrywanie bez niego",
+    "description": "Toast when the microphone never answered at start and the take records without it"
+  },
   "noShowAgain": {
     "message": "Nie pokazuj ponownie",
     "description": "Przycisk nie pokazuj ponownie"
@@ -1559,10 +1563,6 @@
     "message": "Fast MP4",
     "description": "WebCodecs recorder toggle label"
   },
-  "webcodecsFailedOffToast": {
-    "message": "Fast MP4 błąd — off",
-    "description": "WebCodecs failure auto-disable toast"
-  },
   "proOnboardingWelcomeTitle": {
     "message": "Witamy w rozszerzeniu Screenity Pro",
     "description": "Pro onboarding welcome step title"
@@ -1632,7 +1632,7 @@
     "description": "Toast when the last part of a recording could not be written to disk"
   },
   "toastStorageLow": {
-    "message": "Kończy się miejsce w pamięci. Przy długich nagraniach przesyłanie może być mniej niezawodne.",
+    "message": "Kończy się miejsce na dysku. Długie nagranie może zatrzymać się wcześniej.",
     "description": "Toast shown when available storage drops below the warning threshold during recording"
   },
   "toastAudioCaptureDegraded": {
@@ -1640,7 +1640,7 @@
     "description": "Toast shown when the audio recorder is stopped early because the audio buffer limit was reached"
   },
   "toastNetworkOffline": {
-    "message": "Brak połączenia z siecią. Przesyłanie wstrzymane. Fragmenty ekranu są zapisywane lokalnie.",
+    "message": "Jesteś offline. Nagranie jest zapisywane na tym urządzeniu i zostanie przesłane po ponownym połączeniu.",
     "description": "Toast shown when the browser goes offline during a cloud recording upload"
   },
   "toastLocalCopyIncomplete": {
@@ -1953,6 +1953,14 @@
     "message": "Nie pokazuj ponownie",
     "description": "Side button: start the recording and stop prompting about unsaved recordings."
   },
+  "interruptedRecordingModalTitle": {
+    "message": "Twoje ostatnie nagranie zostało przerwane",
+    "description": "Title of the modal shown when starting a recording while an interrupted (crashed) recording can still be recovered."
+  },
+  "interruptedRecordingModalDescription": {
+    "message": "Zatrzymało się przed zapisaniem, ale nadal możesz je odzyskać. Rozpoczęcie nowego nagrania je usunie.",
+    "description": "Body of the interrupted-recording modal. Buttons: Record anyway, Restore last recording."
+  },
   "teleprompterLabel": {
     "message": "Teleprompter",
     "description": "Switch label: opens the floating teleprompter window"
@@ -2222,5 +2230,21 @@
   "micReconnectingTooltip": {
     "message": "Mikrofon rozłączony. Próba ponownego połączenia…",
     "description": "Toolbar mic button tooltip while the recorder is getting the same microphone back during a recording"
+  },
+  "trashedProjectNewVideoToast": {
+    "message": "Film, do którego dodawałeś nagrania, jest w Koszu, więc to nagranie zostanie zapisane jako nowy film.",
+    "description": "Toast at the start of a take whose saved project (open Multi session or 'Adding to' video) is in Trash; the take becomes a new video instead"
+  },
+  "missingProjectNewVideoToast": {
+    "message": "Film, do którego dodawałeś nagrania, nie jest już dostępny, więc to nagranie zostanie zapisane jako nowy film.",
+    "description": "Toast at the start of a take whose saved project (open Multi session or 'Adding to' video) was deleted or belongs to another account; the take becomes a new video instead"
+  },
+  "downloadNoRecordingToast": {
+    "message": "Nie znaleźliśmy nagrania do pobrania.",
+    "description": "Editor toast when Download finds no saved recording in the browser"
+  },
+  "downloadStillRecordingToast": {
+    "message": "To nagranie jest jeszcze zapisywane. Spróbuj ponownie za chwilę.",
+    "description": "Editor toast when Download is clicked while the recording file is still being written"
   }
 }

@@ -120,7 +120,28 @@ export const checkRestore = async () => {
   return { restore };
 };
 
-export const restoreRecording = async (_message, sender) => {
+// A take cut off mid-recording (Chrome closed or crashed): the pointer still
+// names its file, the writer never marked it finalized, and no editor holds it.
+// The next start deletes it, so the popup asks first.
+export const findInterruptedTake = async () => {
+  const s = await chrome.storage.local.get([
+    "recording",
+    "pendingRecording",
+    "restarting",
+    "lastRecordingBackendRef",
+    "lastRecordingFinalizedFileName",
+  ]);
+  if (s.recording || s.pendingRecording || s.restarting) return null;
+  const ref = s.lastRecordingBackendRef;
+  if (ref?.backend !== "opfs" || !ref.fileName) return null;
+  if (s.lastRecordingFinalizedFileName === ref.fileName) return null;
+  const busy = await openInAnEditor();
+  if (busy.fileNames.has(ref.fileName)) return null;
+  const file = (await listOpfsRecordings()).find((f) => f.name === ref.fileName);
+  return file ? { fileName: file.name, size: file.size } : null;
+};
+
+export const restoreRecording = async (message, sender) => {
   // capture trigger tab now; restore can take 30s+ and the user may switch
   let triggerTabId = null;
   try {
@@ -148,6 +169,11 @@ export const restoreRecording = async (_message, sender) => {
     (f) => !busy.fileNames.has(f.name),
   );
   if (own) opfsFiles = opfsFiles.filter((f) => f.name === own.fileName);
+  // The interrupted-take prompt names its file, so recovery can't open a different take.
+  else if (message?.fileName) {
+    const named = opfsFiles.filter((f) => f.name === message.fileName);
+    if (named.length) opfsFiles = named;
+  }
   if (opfsFiles.length > 0) {
     opfsFiles.sort((a, b) => b.lastModified - a.lastModified);
     const latest = opfsFiles[0];

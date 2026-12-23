@@ -18,6 +18,7 @@ const SNAP_KEYS = [
   "firstChunkAt",
   "lastChunkAt",
   "recordingAttemptId",
+  "activeRecorderTakeId",
   "startFlowTrace",
   "recorderHostHealth",
 ];
@@ -46,7 +47,14 @@ export const noteSwStart = async () => {
 // Latest start-flow checkpoint, from this attempt's trace only.
 const lastStep = (trace, attemptId) => {
   if (!trace || typeof trace !== "object") return null;
-  if (attemptId && trace.attemptId && trace.attemptId !== attemptId) return null;
+  // Content mints trace.attemptId; the SW claim id (recordingAttemptId) is
+  // stamped on the trace as claimedId once the claim returns. Either may match.
+  if (
+    attemptId &&
+    trace.attemptId !== attemptId &&
+    trace.claimedId !== attemptId
+  )
+    return null;
   let name = null;
   let at = 0;
   for (const [k, v] of Object.entries(trace.t || {})) {
@@ -66,6 +74,7 @@ export const describeStaleTake = (s, sw, now = Date.now()) => {
     ` host=${host} rgn=${s.customRegion ? 1 : 0} brw=${sw?.brw ?? "na"} upd=${sw?.upd ?? "na"}` +
     ` stage=${step ? `${step.name}/${ageS(step.at, now)}s out=${step.outcome}` : "na"}` +
     ` first=${ageS(s.firstChunkAt, now)}s last=${ageS(s.lastChunkAt, now)}s` +
+    (s.activeRecorderTakeId ? ` take=${s.activeRecorderTakeId}` : "") +
     healthText(s.recorderHostHealth)
   );
 };

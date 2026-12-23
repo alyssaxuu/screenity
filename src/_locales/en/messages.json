@@ -847,6 +847,10 @@
     "message": "Microphone disabled",
     "description": "Microphone disabled toast title"
   },
+  "micNoResponseToast": {
+    "message": "Microphone didn't respond, recording without it",
+    "description": "Toast when the microphone never answered at start and the take records without it"
+  },
   "noShowAgain": {
     "message": "Don't show again",
     "description": "Don't show again button"
@@ -1659,10 +1663,6 @@
     "message": "Fast MP4",
     "description": "WebCodecs recorder toggle label"
   },
-  "webcodecsFailedOffToast": {
-    "message": "Fast MP4 failed — off",
-    "description": "WebCodecs failure auto-disable toast"
-  },
   "storageFullRecordingError": {
     "message": "Not enough storage to record. Free up disk space and try again.",
     "description": "Shown when the browser can't allocate enough local storage to start a recording"
@@ -1764,7 +1764,7 @@
     "description": "Description of the modal shown when recording fails to start"
   },
   "toastStorageLow": {
-    "message": "Storage is running low. Upload reliability may degrade for long recordings.",
+    "message": "Storage is running low. A long recording may stop early.",
     "description": "Toast shown when available storage drops below the warning threshold during recording"
   },
   "toastAudioCaptureDegraded": {
@@ -1772,7 +1772,7 @@
     "description": "Toast shown when the audio recorder is stopped early because the audio buffer limit was reached"
   },
   "toastNetworkOffline": {
-    "message": "Network offline. Upload paused. Screen chunks are saved locally.",
+    "message": "You're offline. Your recording is being saved on this device and will upload when you reconnect.",
     "description": "Toast shown when the browser goes offline during a cloud recording upload"
   },
   "toastLocalCopyIncomplete": {
@@ -1978,6 +1978,14 @@
   "unsavedRecordingModalDismiss": {
     "message": "Don't show again",
     "description": "Side button: start the recording and stop prompting about unsaved recordings."
+  },
+  "interruptedRecordingModalTitle": {
+    "message": "Your last recording was interrupted",
+    "description": "Title of the modal shown when starting a recording while an interrupted (crashed) recording can still be recovered."
+  },
+  "interruptedRecordingModalDescription": {
+    "message": "It stopped before it was saved, but you can still recover it. Starting a new recording will delete it.",
+    "description": "Body of the interrupted-recording modal. Buttons: Record anyway, Restore last recording."
   },
   "teleprompterLabel": {
     "message": "Teleprompter",
@@ -2240,5 +2248,21 @@
   "micReconnectingTooltip": {
     "message": "Mic disconnected. Trying to reconnect…",
     "description": "Toolbar mic button tooltip while the recorder is getting the same microphone back during a recording"
+  },
+  "trashedProjectNewVideoToast": {
+    "message": "The video you were adding to is in Trash, so this recording will be saved as a new video.",
+    "description": "Toast at the start of a take whose saved project (open Multi session or 'Adding to' video) is in Trash; the take becomes a new video instead"
+  },
+  "missingProjectNewVideoToast": {
+    "message": "The video you were adding to isn't available anymore, so this recording will be saved as a new video.",
+    "description": "Toast at the start of a take whose saved project (open Multi session or 'Adding to' video) was deleted or belongs to another account; the take becomes a new video instead"
+  },
+  "downloadNoRecordingToast": {
+    "message": "We couldn't find a recording to download.",
+    "description": "Editor toast when Download finds no saved recording in the browser"
+  },
+  "downloadStillRecordingToast": {
+    "message": "This recording is still being saved. Try again in a moment.",
+    "description": "Editor toast when Download is clicked while the recording file is still being written"
   }
 }

@@ -839,6 +839,10 @@
     "message": "Microfono disattivato",
     "description": "Titolo del messaggio del microfono disattivato"
   },
+  "micNoResponseToast": {
+    "message": "Il microfono non ha risposto, registrazione senza microfono",
+    "description": "Toast when the microphone never answered at start and the take records without it"
+  },
   "noShowAgain": {
     "message": "Non mostrare più",
     "description": "Pulsante di non mostrare più"
@@ -1539,10 +1543,6 @@
     "message": "Fast MP4",
     "description": "WebCodecs recorder toggle label"
   },
-  "webcodecsFailedOffToast": {
-    "message": "Fast MP4 errore — off",
-    "description": "WebCodecs failure auto-disable toast"
-  },
   "proOnboardingWelcomeTitle": {
     "message": "Benvenuto nell'estensione Screenity Pro",
     "description": "Pro onboarding welcome step title"
@@ -1612,7 +1612,7 @@
     "description": "Toast when the last part of a recording could not be written to disk"
   },
   "toastStorageLow": {
-    "message": "Spazio di archiviazione in esaurimento. L'affidabilità del caricamento può peggiorare con le registrazioni lunghe.",
+    "message": "Lo spazio di archiviazione sta per esaurirsi. Una registrazione lunga potrebbe interrompersi prima.",
     "description": "Toast shown when available storage drops below the warning threshold during recording"
   },
   "toastAudioCaptureDegraded": {
@@ -1620,7 +1620,7 @@
     "description": "Toast shown when the audio recorder is stopped early because the audio buffer limit was reached"
   },
   "toastNetworkOffline": {
-    "message": "Rete offline. Caricamento in pausa. I segmenti dello schermo sono salvati in locale.",
+    "message": "Sei offline. La registrazione viene salvata su questo dispositivo e verrà caricata quando ti riconnetterai.",
     "description": "Toast shown when the browser goes offline during a cloud recording upload"
   },
   "toastLocalCopyIncomplete": {
@@ -1948,6 +1948,14 @@
     "message": "Non mostrare più",
     "description": "Side button: start the recording and stop prompting about unsaved recordings."
   },
+  "interruptedRecordingModalTitle": {
+    "message": "La tua ultima registrazione è stata interrotta",
+    "description": "Title of the modal shown when starting a recording while an interrupted (crashed) recording can still be recovered."
+  },
+  "interruptedRecordingModalDescription": {
+    "message": "Si è fermata prima di essere salvata, ma puoi ancora recuperarla. Avviando una nuova registrazione verrà eliminata.",
+    "description": "Body of the interrupted-recording modal. Buttons: Record anyway, Restore last recording."
+  },
   "teleprompterLabel": {
     "message": "Teleprompter",
     "description": "Switch label: opens the floating teleprompter window"
@@ -2217,5 +2225,21 @@
   "micReconnectingTooltip": {
     "message": "Microfono scollegato. Tentativo di riconnessione…",
     "description": "Toolbar mic button tooltip while the recorder is getting the same microphone back during a recording"
+  },
+  "trashedProjectNewVideoToast": {
+    "message": "Il video a cui stavi aggiungendo è nel Cestino, quindi questa registrazione verrà salvata come nuovo video.",
+    "description": "Toast at the start of a take whose saved project (open Multi session or 'Adding to' video) is in Trash; the take becomes a new video instead"
+  },
+  "missingProjectNewVideoToast": {
+    "message": "Il video a cui stavi aggiungendo non è più disponibile, quindi questa registrazione verrà salvata come nuovo video.",
+    "description": "Toast at the start of a take whose saved project (open Multi session or 'Adding to' video) was deleted or belongs to another account; the take becomes a new video instead"
+  },
+  "downloadNoRecordingToast": {
+    "message": "Non abbiamo trovato nessuna registrazione da scaricare.",
+    "description": "Editor toast when Download finds no saved recording in the browser"
+  },
+  "downloadStillRecordingToast": {
+    "message": "Questa registrazione è ancora in fase di salvataggio. Riprova tra un momento.",
+    "description": "Editor toast when Download is clicked while the recording file is still being written"
   }
 }

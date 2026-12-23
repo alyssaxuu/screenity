@@ -11,6 +11,11 @@ const API_BASE = process.env.SCREENITY_API_BASE_URL;
 // over-long take reports better than a 400.
 export const MAX_MIC_UPLOAD_BYTES = 300 * 1024 * 1024;
 
+// Under 1 KB is a header with no samples (stopped before the mic delivered audio).
+// Uploaded, it became the transcript source and the transcriber, which has the
+// same floor (transcription-standalone/src/worker.ts), failed the scene.
+export const MIN_MIC_UPLOAD_BYTES = 1024;
+
 // The route's per-type MIME allowlist; it rejects video/webm for type audio,
 // which is why the separated mic never records as video/webm.
 const ALLOWED_AUDIO_MIME = new Set([
@@ -119,7 +124,9 @@ export const uploadMicToStorage = async ({
   // Retyped to the bare MIME: the codecs suffix fails the route's allowlist,
   // and Bunny types the stored file by extension anyway.
   const blob = new Blob(chunks, { type: base });
-  if (blob.size === 0) return { ok: false, reason: "empty-blob" };
+  if (blob.size < MIN_MIC_UPLOAD_BYTES) {
+    return { ok: false, reason: "empty-blob", bytes: blob.size };
+  }
   if (blob.size > MAX_MIC_UPLOAD_BYTES) {
     return { ok: false, reason: "too-large", bytes: blob.size };
   }

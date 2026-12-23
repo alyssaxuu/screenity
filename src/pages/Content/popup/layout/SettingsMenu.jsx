@@ -115,6 +115,10 @@ const SettingsMenu = (props) => {
           }
         },
         () => {},
+        null,
+        null,
+        null,
+        true,
       );
     }
   };

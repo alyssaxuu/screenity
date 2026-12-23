@@ -99,5 +99,7 @@
 	background-color: #51515F;
 	padding: 0px 12px!important;
 	height: 24px!important;
+	flex-shrink: 0;
+	white-space: nowrap;
 	cursor: pointer;
 }

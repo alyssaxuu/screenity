@@ -186,8 +186,8 @@ export const listHeldTakes = (storage = {}) => {
       journalKeys,
     });
   }
-  // An old unpaid IDB mic marker no snapshot above can show has nothing else
-  // to carry it, and Start refuses on it. It gets its own entry so the user
+  // An old unpaid mic marker no snapshot above can show has nothing else to
+  // carry it, and on IDB Start refuses on it. It gets its own entry so the user
   // has Save (if bytes exist) and Discard. Mirrors classifyIdbMicDebt.
   const markerMap = micMarkerMap(storage.pendingMicRecovery);
   const covered = new Set();
@@ -197,7 +197,9 @@ export const listHeldTakes = (storage = {}) => {
   }
   const now = Date.now();
   for (const [markerKey, m] of Object.entries(markerMap)) {
-    if (!m || typeof m !== "object" || (m.backend || "idb") !== "idb") continue;
+    if (!m || typeof m !== "object") continue;
+    const backend = m.backend === "opfs" ? "opfs" : "idb";
+    if (backend === "opfs" && !m.sessionId) continue;
     // Suspended (server failed the upload too many times) counts as old.
     if ((m.serverFails || 0) < MIC_SERVER_FAIL_CAP && now - (m.at || 0) < MIC_DEBT_MAX_AGE_MS) continue;
     if (m.sessionId && covered.has(m.sessionId)) continue;
@@ -208,7 +210,10 @@ export const listHeldTakes = (storage = {}) => {
             (v?.opfsSessionId === m.sessionId || v?.id === m.sessionId),
         )?.[1]
       : null;
-    if (snap && !snap.discardedAt) {
+    // Only IDB debts are put on hold by the classifier. An OPFS one behind an
+    // awaiting-confirm snapshot is listed by nothing else, and its voice is on
+    // disk only.
+    if (backend === "idb" && snap && !snap.discardedAt) {
       const open = Object.entries(storage).some(
         ([k, j]) => k.startsWith("uploadJournal-") && j?.sessionId === snap.id && j.status !== "completed",
       );
@@ -248,7 +253,7 @@ export const listHeldTakes = (storage = {}) => {
             track: "audio",
             journalKey: null,
             journal: null,
-            backend: "idb",
+            backend,
             opfsSessionId: m.sessionId || null,
             container,
             tagged: false,

@@ -13,3 +13,15 @@ export const showEditorToast = (contentState, message, durationMs = 4000) => {
     return false;
   }
 };
+
+const DOWNLOAD_STATUS_KEYS = {
+  "no-data": "downloadNoRecordingToast",
+  active: "downloadStillRecordingToast",
+  failed: "downloadFailedModalTitle",
+};
+
+// Statuses come from downloadResolvedRecording; "started" shows nothing.
+export const showDownloadStatusToast = (contentState, status) => {
+  const key = DOWNLOAD_STATUS_KEYS[status];
+  return key ? showEditorToast(contentState, chrome.i18n.getMessage(key)) : false;
+};

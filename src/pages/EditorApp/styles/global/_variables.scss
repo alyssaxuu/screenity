@@ -1,16 +1,3 @@
-@mixin font($font-family, $font-file) {
-  @font-face {
-    font-family: $font-family;
-         src: url($font-file+'.ttf') format('truetype');
-    font-weight: normal;
-    font-style: normal;
-  }
-}
-
-@include font('Satoshi-Light', 'chrome-extension://__MSG_@@extension_id__/assets/fonts/Satoshi-Light');
-@include font('Satoshi-Medium', 'chrome-extension://__MSG_@@extension_id__/assets/fonts/Satoshi-Medium');
-@include font('Satoshi-Bold', 'chrome-extension://__MSG_@@extension_id__/assets/fonts/Satoshi-Bold');
-
 /* Colors */
 $color-background: #FFF;
 $color-light-grey: #F6F7FB;

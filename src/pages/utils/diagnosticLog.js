@@ -75,6 +75,19 @@ const ALWAYS_FLUSH = [
   "recorder-validation-done",
 ];
 
+// Never evicted while an unpinned event exists. Audio/stream health, which
+// happens mid-recording and is what "audio cut out" reports need.
+export const PINNED_EVENTS = new Set([
+  "recorder-audio-silent-30s",
+  "recorder-audio-recovered",
+  "recorder-audio-output-devices",
+  "recorder-mic-track-muted",
+  "recorder-mic-track-unmuted",
+  "recorder-system-audio-track-ended",
+  "recorder-devicechange-mid-recording",
+  "audiocontext-resumed",
+]);
+
 let _log = null;
 let _dirty = 0;
 
@@ -166,8 +179,10 @@ export const diagEvent = (eventType, data) => {
 
   s.events.push(entry);
 
+  // Oldest unpinned first, or the stop-time burst pushes out mid-recording events.
   while (s.events.length > MAX_EVENTS) {
-    s.events.shift();
+    const i = s.events.findIndex((ev) => !PINNED_EVENTS.has(ev.e));
+    s.events.splice(i === -1 ? 0 : i, 1);
   }
 
   // Force-flush on lifecycle/error events so they survive SW termination.

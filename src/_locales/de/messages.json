@@ -839,6 +839,10 @@
     "message": "Mikrofon deaktiviert",
     "description": "Toast-Titel 'Mikrofon deaktiviert'"
   },
+  "micNoResponseToast": {
+    "message": "Mikrofon hat nicht reagiert, Aufnahme ohne Mikrofon",
+    "description": "Toast when the microphone never answered at start and the take records without it"
+  },
   "noShowAgain": {
     "message": "Nicht erneut anzeigen",
     "description": "Schaltfläche 'Nicht erneut anzeigen'"
@@ -1559,10 +1563,6 @@
     "message": "Fast MP4",
     "description": "WebCodecs recorder toggle label"
   },
-  "webcodecsFailedOffToast": {
-    "message": "Fast MP4 Fehler — aus",
-    "description": "WebCodecs failure auto-disable toast"
-  },
   "proOnboardingWelcomeTitle": {
     "message": "Willkommen bei der Screenity Pro-Erweiterung",
     "description": "Pro onboarding welcome step title"
@@ -1632,7 +1632,7 @@
     "description": "Toast when the last part of a recording could not be written to disk"
   },
   "toastStorageLow": {
-    "message": "Der Speicherplatz wird knapp. Bei langen Aufnahmen kann der Upload weniger zuverlässig sein.",
+    "message": "Der Speicherplatz wird knapp. Eine lange Aufnahme könnte vorzeitig stoppen.",
     "description": "Toast shown when available storage drops below the warning threshold during recording"
   },
   "toastAudioCaptureDegraded": {
@@ -1640,7 +1640,7 @@
     "description": "Toast shown when the audio recorder is stopped early because the audio buffer limit was reached"
   },
   "toastNetworkOffline": {
-    "message": "Netzwerk offline. Upload pausiert. Bildschirmsegmente werden lokal gespeichert.",
+    "message": "Sie sind offline. Ihre Aufnahme wird auf diesem Gerät gespeichert und hochgeladen, sobald Sie wieder verbunden sind.",
     "description": "Toast shown when the browser goes offline during a cloud recording upload"
   },
   "toastLocalCopyIncomplete": {
@@ -1953,6 +1953,14 @@
     "message": "Nicht mehr anzeigen",
     "description": "Side button: start the recording and stop prompting about unsaved recordings."
   },
+  "interruptedRecordingModalTitle": {
+    "message": "Deine letzte Aufnahme wurde unterbrochen",
+    "description": "Title of the modal shown when starting a recording while an interrupted (crashed) recording can still be recovered."
+  },
+  "interruptedRecordingModalDescription": {
+    "message": "Sie wurde beendet, bevor sie gespeichert war, kann aber noch wiederhergestellt werden. Eine neue Aufnahme löscht sie.",
+    "description": "Body of the interrupted-recording modal. Buttons: Record anyway, Restore last recording."
+  },
   "teleprompterLabel": {
     "message": "Teleprompter",
     "description": "Switch label: opens the floating teleprompter window"
@@ -2222,5 +2230,21 @@
   "micReconnectingTooltip": {
     "message": "Mikrofon getrennt. Verbindung wird neu aufgebaut…",
     "description": "Toolbar mic button tooltip while the recorder is getting the same microphone back during a recording"
+  },
+  "trashedProjectNewVideoToast": {
+    "message": "Das Video, zu dem du hinzugefügt hast, liegt im Papierkorb. Diese Aufnahme wird daher als neues Video gespeichert.",
+    "description": "Toast at the start of a take whose saved project (open Multi session or 'Adding to' video) is in Trash; the take becomes a new video instead"
+  },
+  "missingProjectNewVideoToast": {
+    "message": "Das Video, zu dem du hinzugefügt hast, ist nicht mehr verfügbar. Diese Aufnahme wird daher als neues Video gespeichert.",
+    "description": "Toast at the start of a take whose saved project (open Multi session or 'Adding to' video) was deleted or belongs to another account; the take becomes a new video instead"
+  },
+  "downloadNoRecordingToast": {
+    "message": "Wir konnten keine Aufnahme zum Herunterladen finden.",
+    "description": "Editor toast when Download finds no saved recording in the browser"
+  },
+  "downloadStillRecordingToast": {
+    "message": "Diese Aufnahme wird noch gespeichert. Versuche es gleich noch einmal.",
+    "description": "Editor toast when Download is clicked while the recording file is still being written"
   }
 }

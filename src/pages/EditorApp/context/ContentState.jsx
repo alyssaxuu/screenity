@@ -9,6 +9,7 @@ import { useEffect } from "react";
 
 import fixWebmDuration from "fix-webm-duration";
 import { default as fixWebmDurationFallback } from "webm-duration-fix";
+import { fixWebmDurationHeader } from "../../Editor/utils/fixWebmDurationHeader";
 
 import localforage from "localforage";
 import DevHUD from "../DevHUD";
@@ -39,6 +40,8 @@ import {
 } from "../recorderStorage/editorLoadMarker";
 import { runEditorOp } from "../editorOps";
 import { showEditorToast } from "../utils/editorToast";
+import { showDownloadStatusToast } from "../utils/editorToast";
+import { HEARTBEAT_MS, stuckWatchdogStep } from "../utils/stuckWatchdog";
 import {
   formatMicDropTime,
   shouldShowMicDropNote,
@@ -60,6 +63,10 @@ const ENABLE_EAGER_MP4_FINALIZE = true;
 // Long enough to outlast the load-time blob swaps, short enough that the
 // pre-warm still beats the user reaching Download.
 const EAGER_MP4_SETTLE_MS = 1500;
+
+// Above this a recorded WebM gets the header-only duration patch: the whole-file
+// copies in fix-webm-duration crashed the tab on a 2.1 GB take (4 GB Chromebook).
+const LARGE_WEBM_BYTES = 100_000_000;
 
 // Route the MP4 -> WebM re-encode through the offscreen worker (OPFS-streamed,
 // bounded memory) instead of the in-editor BufferTarget path that OOMs on large
@@ -169,9 +176,6 @@ const ContentState = (props) => {
       });
     }
 
-    const MAX_HEARTBEATS = 6;
-    const HEARTBEAT_MS = 30000;
-
     // isFfmpegRunning/processingProgress are set while waitForFinalizeReady
     // runs, so a slow finalize counts as activity and isn't read as empty.
     const hasLoadActivity = (s) =>
@@ -209,11 +213,7 @@ const ContentState = (props) => {
             contentStateRef.current?.title,
             (status) => {
               if (status === "started") return;
-              showEditorToast(
-                contentStateRef.current,
-                chrome.i18n.getMessage("rawRecordingModalTitle") +
-                  (status === "active" ? "" : ": no data"),
-              );
+              showDownloadStatusToast(contentStateRef.current, status);
             },
           );
         },
@@ -244,12 +244,19 @@ const ContentState = (props) => {
 
     const interval = setInterval(() => {
       const s = contentStateRef.current;
-      if (s?.ready) {
+      const readInFlight = opfsReadInFlightRef.current;
+      const step = stuckWatchdogStep({
+        ready: s?.ready,
+        heartbeats: diagHeartbeatCountRef.current,
+        readInFlight,
+        hasActivity: hasLoadActivity(s),
+        fastEmptyFail: ENABLE_FAST_EMPTY_EDITOR_FAIL,
+      });
+      if (step === "stop") {
         clearInterval(interval);
         return;
       }
-      if (diagHeartbeatCountRef.current >= MAX_HEARTBEATS) {
-        // Stuck with no data after ~3 min.
+      if (step === "timeout") {
         clearInterval(interval);
         showStuckError(s, "timeout");
         return;
@@ -260,13 +267,14 @@ const ContentState = (props) => {
         chunkIndex: s?.chunkIndex ?? 0,
         hasRawBlob: Boolean(s?.rawBlob),
         hasBlob: Boolean(s?.blob),
+        readInFlight,
         secondsSinceMount: Math.round(
           (Date.now() - (diagMountAtRef.current || Date.now())) / 1000,
         ),
       });
       // Empty editor (failed-start orphan): nothing loading or finalizing, so
       // don't wait the full ~3 min.
-      if (ENABLE_FAST_EMPTY_EDITOR_FAIL && !hasLoadActivity(s)) {
+      if (step === "empty") {
         clearInterval(interval);
         showStuckError(s, "no-load-activity");
       }
@@ -1220,94 +1228,68 @@ const ContentState = (props) => {
 
     const isWindows10 = navigator.userAgent.match(/Windows NT 10.0/);
 
+    // true when the take is final (viewer); the caller then skips the safety timer
+    const deliverWebm = (webm) => {
+      if (
+        contentStateRef.current.updateChrome ||
+        contentStateRef.current.noffmpeg ||
+        (contentStateRef.current.duration > contentStateRef.current.editLimit &&
+          !contentStateRef.current.override)
+      ) {
+        setContentState((prevState) => ({
+          ...prevState,
+          webm,
+          ready: true,
+          isFfmpegRunning: false,
+        }));
+        chrome.runtime.sendMessage({ type: "recording-complete" });
+        return true;
+      }
+
+      // keep the Blob: a data URL over ~384MiB silently comes back empty
+      setContentState((prevContentState) => ({
+        ...prevContentState,
+        webmToConvert: webm,
+        driveEnabled: driveEnabled,
+      }));
+      return false;
+    };
+
     try {
       if (safeDuration > 0) {
-        if (!isWindows10) {
+        if (blob.size > LARGE_WEBM_BYTES) {
+          // Null means an unexpected layout: keep the raw blob (plays, just
+          // without a length).
+          let fixedWebm = null;
+          try {
+            fixedWebm = await fixWebmDurationHeader(blob, safeDuration);
+          } catch (err) {
+            console.warn("[Screenity][WebM] header duration fix threw:", err);
+          }
+          diagForward("sandbox-webm-header-fix", {
+            blobBytes: blob.size,
+            patched: !!fixedWebm && fixedWebm !== blob,
+            bailed: !fixedWebm,
+          });
+          if (deliverWebm(fixedWebm || blob)) return;
+        } else if (!isWindows10) {
           requestParentFixWebmDuration(
             blob,
             safeDuration,
-            async (fixedWebm) => {
-              if (
-                contentStateRef.current.updateChrome ||
-                contentStateRef.current.noffmpeg ||
-                (contentStateRef.current.duration >
-                  contentStateRef.current.editLimit &&
-                  !contentStateRef.current.override)
-              ) {
-                setContentState((prevState) => ({
-                  ...prevState,
-                  webm: fixedWebm,
-                  ready: true,
-                  isFfmpegRunning: false,
-                }));
-                chrome.runtime.sendMessage({ type: "recording-complete" });
-                return;
-              }
-
-              // keep the Blob: a data URL over ~384MiB silently comes back empty
-              setContentState((prevContentState) => ({
-                ...prevContentState,
-                webmToConvert: fixedWebm,
-                driveEnabled: driveEnabled,
-              }));
-            },
+            async (fixedWebm) => deliverWebm(fixedWebm),
             { logger: false },
           );
         } else {
           const fixedWebm = await fixWebmDurationFallback(blob, {
             type: "video/webm; codecs=vp8, opus",
           });
-          if (
-            contentStateRef.current.updateChrome ||
-            contentStateRef.current.noffmpeg ||
-            (contentStateRef.current.duration >
-              contentStateRef.current.editLimit &&
-              !contentStateRef.current.override)
-          ) {
-            setContentState((prevState) => ({
-              ...prevState,
-              webm: fixedWebm,
-              ready: true,
-              isFfmpegRunning: false,
-            }));
-            chrome.runtime.sendMessage({ type: "recording-complete" });
-            return;
-          }
-
-          // keep the Blob: a data URL over ~384MiB silently comes back empty
-          setContentState((prevContentState) => ({
-            ...prevContentState,
-            webmToConvert: fixedWebm,
-            driveEnabled: driveEnabled,
-          }));
+          if (deliverWebm(fixedWebm)) return;
         }
       } else {
         console.warn(
           "[Screenity][WebM] skipping duration fix: safeDuration=0, blob will have broken seek metadata",
         );
-        if (
-          contentStateRef.current.updateChrome ||
-          contentStateRef.current.noffmpeg ||
-          (contentStateRef.current.duration >
-            contentStateRef.current.editLimit &&
-            !contentStateRef.current.override)
-        ) {
-          setContentState((prevState) => ({
-            ...prevState,
-            webm: blob,
-            ready: true,
-            isFfmpegRunning: false,
-          }));
-          chrome.runtime.sendMessage({ type: "recording-complete" });
-          return;
-        }
-
-        // keep the Blob: a data URL over ~384MiB silently comes back empty
-        setContentState((prevContentState) => ({
-          ...prevContentState,
-          webmToConvert: blob,
-          driveEnabled: driveEnabled,
-        }));
+        if (deliverWebm(blob)) return;
       }
     } catch (error) {
       console.error(
@@ -1363,7 +1345,7 @@ const ContentState = (props) => {
             () => {
               chrome.runtime.sendMessage({ type: "memory-limit-help" });
             },
-            false, // colorSafe
+            true, // colorSafe
             chrome.i18n.getMessage("getHelpButton"),
             () => {
               triggerSupportDownload({ source: "memory-limit" });
@@ -2218,7 +2200,7 @@ const ContentState = (props) => {
                 null,
                 null,
                 null,
-                false,
+                true,
                 chrome.i18n.getMessage("editorStuckGetHelp"),
                 () => {
                   try {

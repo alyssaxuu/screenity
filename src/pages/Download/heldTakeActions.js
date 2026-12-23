@@ -18,7 +18,11 @@ export const readTrack = async (take, tr, deps, latestSessionId = null) => {
   });
   entries.sort((a, b) => a.index - b.index);
   // A mic debt has no snapshot to say who wrote the shared audio store, so it
-  // is the debt's unless a chunk is tagged by another take.
+  // is the debt's unless a chunk is tagged by another take. An OPFS folder is
+  // the take's own.
+  if (take.kind === "mic-debt" && tr.backend === "opfs") {
+    return { store, entries, owned: true };
+  }
   if (take.kind === "mic-debt") {
     const own = new Set([take.micSessionId, ...(take.micOwnTags || [])].filter(Boolean));
     const foreign = entries.some(
@@ -101,8 +105,11 @@ const micDebtStillHeld = async (take, storage) => {
   if (all.resumeInProgress && now - (all.resumeLockAt || 0) < RESUME_LOCK_TTL_MS) return false;
   if (all.cloudRecorderHostBusy && now - (all.cloudRecorderHostBusy.at || 0) < HOST_BUSY_TTL_MS) return false;
   const m = markerMap(all.pendingMicRecovery)[take.markerKey];
-  if (!m || (m.backend || "idb") !== "idb") return false;
+  if (!m) return false;
   if ((m.sessionId || null) !== take.micSessionId || (m.at || 0) !== take.markerAt) return false;
+  // Listed beside its snapshot, which nothing holds: see listHeldTakes.
+  if (m.backend === "opfs") return true;
+  if ((m.backend || "idb") !== "idb") return false;
   // A snapshot that now exists and is listable carries the take itself.
   const snap = m.sessionId
     ? Object.entries(all).find(

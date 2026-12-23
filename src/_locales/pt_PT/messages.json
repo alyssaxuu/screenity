@@ -839,6 +839,10 @@
     "message": "Microfone desativado",
     "description": "Título do aviso de microfone desativado"
   },
+  "micNoResponseToast": {
+    "message": "O microfone não respondeu, a gravar sem ele",
+    "description": "Toast when the microphone never answered at start and the take records without it"
+  },
   "noShowAgain": {
     "message": "Não mostrar novamente",
     "description": "Botão de não mostrar novamente"
@@ -1559,10 +1563,6 @@
     "message": "Fast MP4",
     "description": "WebCodecs recorder toggle label"
   },
-  "webcodecsFailedOffToast": {
-    "message": "Fast MP4 falhou — off",
-    "description": "WebCodecs failure auto-disable toast"
-  },
   "proOnboardingWelcomeTitle": {
     "message": "Bem-vindo à extensão Screenity Pro",
     "description": "Pro onboarding welcome step title"
@@ -1632,7 +1632,7 @@
     "description": "Toast when the last part of a recording could not be written to disk"
   },
   "toastStorageLow": {
-    "message": "O armazenamento está quase cheio. A fiabilidade do envio pode diminuir em gravações longas.",
+    "message": "O armazenamento está a ficar cheio. Uma gravação longa pode parar mais cedo.",
     "description": "Toast shown when available storage drops below the warning threshold during recording"
   },
   "toastAudioCaptureDegraded": {
@@ -1640,7 +1640,7 @@
     "description": "Toast shown when the audio recorder is stopped early because the audio buffer limit was reached"
   },
   "toastNetworkOffline": {
-    "message": "Rede offline. Envio em pausa. Os segmentos do ecrã são guardados localmente.",
+    "message": "Está offline. A sua gravação está a ser guardada neste dispositivo e será carregada quando voltar a ligar-se.",
     "description": "Toast shown when the browser goes offline during a cloud recording upload"
   },
   "toastLocalCopyIncomplete": {
@@ -1953,6 +1953,14 @@
     "message": "Não mostrar novamente",
     "description": "Side button: start the recording and stop prompting about unsaved recordings."
   },
+  "interruptedRecordingModalTitle": {
+    "message": "A sua última gravação foi interrompida",
+    "description": "Title of the modal shown when starting a recording while an interrupted (crashed) recording can still be recovered."
+  },
+  "interruptedRecordingModalDescription": {
+    "message": "Parou antes de ser guardada, mas ainda a pode recuperar. Iniciar uma nova gravação vai apagá-la.",
+    "description": "Body of the interrupted-recording modal. Buttons: Record anyway, Restore last recording."
+  },
   "teleprompterLabel": {
     "message": "Teleprompter",
     "description": "Switch label: opens the floating teleprompter window"
@@ -2222,5 +2230,21 @@
   "micReconnectingTooltip": {
     "message": "Microfone desligado. A tentar voltar a ligar…",
     "description": "Toolbar mic button tooltip while the recorder is getting the same microphone back during a recording"
+  },
+  "trashedProjectNewVideoToast": {
+    "message": "O vídeo ao qual estava a adicionar está no Lixo, por isso esta gravação será guardada como um vídeo novo.",
+    "description": "Toast at the start of a take whose saved project (open Multi session or 'Adding to' video) is in Trash; the take becomes a new video instead"
+  },
+  "missingProjectNewVideoToast": {
+    "message": "O vídeo ao qual estava a adicionar já não está disponível, por isso esta gravação será guardada como um vídeo novo.",
+    "description": "Toast at the start of a take whose saved project (open Multi session or 'Adding to' video) was deleted or belongs to another account; the take becomes a new video instead"
+  },
+  "downloadNoRecordingToast": {
+    "message": "Não encontrámos nenhuma gravação para transferir.",
+    "description": "Editor toast when Download finds no saved recording in the browser"
+  },
+  "downloadStillRecordingToast": {
+    "message": "Esta gravação ainda está a ser guardada. Tenta novamente dentro de momentos.",
+    "description": "Editor toast when Download is clicked while the recording file is still being written"
   }
 }

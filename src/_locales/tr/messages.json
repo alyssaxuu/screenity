@@ -839,6 +839,10 @@
     "message": "Mikrofon devre dışı",
     "description": "Mikrofon devre dışı bırakıldı bildirimi başlığı"
   },
+  "micNoResponseToast": {
+    "message": "Mikrofon yanıt vermedi, mikrofonsuz kaydediliyor",
+    "description": "Toast when the microphone never answered at start and the take records without it"
+  },
   "noShowAgain": {
     "message": "Tekrar gösterme",
     "description": "Tekrar gösterme düğmesi"
@@ -1559,10 +1563,6 @@
     "message": "Fast MP4",
     "description": "WebCodecs recorder toggle label"
   },
-  "webcodecsFailedOffToast": {
-    "message": "Fast MP4 hata — kapalı",
-    "description": "WebCodecs failure auto-disable toast"
-  },
   "proOnboardingWelcomeTitle": {
     "message": "Screenity Pro uzantısına hoş geldin",
     "description": "Pro onboarding welcome step title"
@@ -1632,7 +1632,7 @@
     "description": "Toast when the last part of a recording could not be written to disk"
   },
   "toastStorageLow": {
-    "message": "Depolama alanı azalıyor. Uzun kayıtlarda yükleme güvenilirliği düşebilir.",
+    "message": "Depolama alanı azalıyor. Uzun bir kayıt erken durabilir.",
     "description": "Toast shown when available storage drops below the warning threshold during recording"
   },
   "toastAudioCaptureDegraded": {
@@ -1640,7 +1640,7 @@
     "description": "Toast shown when the audio recorder is stopped early because the audio buffer limit was reached"
   },
   "toastNetworkOffline": {
-    "message": "Ağ çevrimdışı. Yükleme duraklatıldı. Ekran parçaları yerel olarak kaydediliyor.",
+    "message": "Çevrimdışısınız. Kaydınız bu cihaza kaydediliyor ve yeniden bağlandığınızda yüklenecek.",
     "description": "Toast shown when the browser goes offline during a cloud recording upload"
   },
   "toastLocalCopyIncomplete": {
@@ -1953,6 +1953,14 @@
     "message": "Bir daha gösterme",
     "description": "Side button: start the recording and stop prompting about unsaved recordings."
   },
+  "interruptedRecordingModalTitle": {
+    "message": "Son kaydınız yarıda kesildi",
+    "description": "Title of the modal shown when starting a recording while an interrupted (crashed) recording can still be recovered."
+  },
+  "interruptedRecordingModalDescription": {
+    "message": "Kaydedilmeden önce durdu ama hâlâ kurtarabilirsiniz. Yeni bir kayıt başlatırsanız silinir.",
+    "description": "Body of the interrupted-recording modal. Buttons: Record anyway, Restore last recording."
+  },
   "teleprompterLabel": {
     "message": "Teleprompter",
     "description": "Switch label: opens the floating teleprompter window"
@@ -2222,5 +2230,21 @@
   "micReconnectingTooltip": {
     "message": "Mikrofon bağlantısı kesildi. Yeniden bağlanmaya çalışılıyor…",
     "description": "Toolbar mic button tooltip while the recorder is getting the same microphone back during a recording"
+  },
+  "trashedProjectNewVideoToast": {
+    "message": "Ekleme yaptığınız video Çöp Kutusu'nda, bu yüzden bu kayıt yeni bir video olarak kaydedilecek.",
+    "description": "Toast at the start of a take whose saved project (open Multi session or 'Adding to' video) is in Trash; the take becomes a new video instead"
+  },
+  "missingProjectNewVideoToast": {
+    "message": "Ekleme yaptığınız video artık kullanılamıyor, bu yüzden bu kayıt yeni bir video olarak kaydedilecek.",
+    "description": "Toast at the start of a take whose saved project (open Multi session or 'Adding to' video) was deleted or belongs to another account; the take becomes a new video instead"
+  },
+  "downloadNoRecordingToast": {
+    "message": "İndirilecek bir kayıt bulamadık.",
+    "description": "Editor toast when Download finds no saved recording in the browser"
+  },
+  "downloadStillRecordingToast": {
+    "message": "Bu kayıt hâlâ kaydediliyor. Birazdan tekrar dene.",
+    "description": "Editor toast when Download is clicked while the recording file is still being written"
   }
 }

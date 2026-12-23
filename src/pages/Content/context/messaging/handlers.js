@@ -21,6 +21,7 @@ import { degradedTakeFields } from "../../../utils/degradedHandoff";
 import { clearCaptureStarting } from "../captureStarting";
 import { handoffReplayDelays } from "./handoffReplays";
 import { inCountdown, cancelCountdownForStop } from "./countdownStop";
+import { proGateBlockState } from "../../utils/proGateBlock";
 const CLOUD_FEATURES_ENABLED =
   process.env.SCREENITY_ENABLE_CLOUD_FEATURES === "true";
 
@@ -933,7 +934,7 @@ export const setupHandlers = () => {
         null,
         null,
         null,
-        false,
+        true,
         chrome.i18n.getMessage("getHelpButton"),
         () => {
           triggerSupportDownload({ source: "recording-failed" });
@@ -946,6 +947,16 @@ export const setupHandlers = () => {
         },
       );
     }
+  });
+
+  registerMessage("pro-gate-blocked", (message) => {
+    setStartFlowOutcome("cancelled", { error: "pro-required" });
+    setContentState((prev) => ({
+      ...prev,
+      ...proGateBlockState(message?.verdict),
+      // A new region frame drops the old one's picker and any stream it got.
+      ...(message?.region ? { regionFrameKey: (prev.regionFrameKey || 0) + 1 } : {}),
+    }));
   });
 
   registerMessage("start-stream", () => {
@@ -1089,6 +1100,10 @@ export const setupHandlers = () => {
         () => {
           state.dismissRecording("auth-error");
         },
+        null,
+        null,
+        null,
+        true,
       );
       return;
     }
@@ -1115,6 +1130,10 @@ export const setupHandlers = () => {
         () => {
           state.dismissRecording("account-error");
         },
+        null,
+        null,
+        null,
+        true,
       );
       return;
     }
@@ -1145,13 +1164,26 @@ export const setupHandlers = () => {
         () => {
           state.dismissRecording("stream-error");
         },
+        null,
+        null,
+        null,
+        true,
       );
       return;
     }
 
+    // The start never reached the recorder, so "Recording stopped" would be wrong.
+    const startTimedOut = [
+      "REC_START_STALLED",
+      "REC_START_PICKER_TIMEOUT",
+    ].includes(errorCode);
     state.openModal(
-      chrome.i18n.getMessage("streamErrorModalTitle"),
-      chrome.i18n.getMessage("streamErrorModalDescription"),
+      chrome.i18n.getMessage(
+        startTimedOut ? "recordingFailedModalTitle" : "streamErrorModalTitle",
+      ),
+      chrome.i18n.getMessage(
+        startTimedOut ? "streamingDataTimeoutError" : "streamErrorModalDescription",
+      ),
       chrome.i18n.getMessage("permissionsModalDismiss"),
       null,
       () => {
@@ -1163,7 +1195,7 @@ export const setupHandlers = () => {
       null,
       null,
       null,
-      false,
+      true,
       chrome.i18n.getMessage("getHelpButton"),
       () => {
         triggerSupportDownload({ source: "stream-error" });

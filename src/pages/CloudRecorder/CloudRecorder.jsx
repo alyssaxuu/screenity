@@ -68,6 +68,12 @@ import BunnyTusUploader from "./bunnyTusUploader";
 import localforage from "localforage";
 import { createVideoProject } from "./createVideoProject";
 import { notifyRecordingStarted } from "./notifyRecordingStarted";
+import {
+  checkStoredProject,
+  GONE_STATES,
+  goneProjectToast,
+  releaseStoredProject,
+} from "./storedProject";
 import { getUserMediaWithFallback } from "../utils/mediaDeviceFallback";
 import {
   startAudioStream as acquireMicStream,
@@ -142,7 +148,10 @@ import {
   shouldUseDisplayMediaForScreen,
   screenSurfaceSwitching,
 } from "../utils/screenCaptureMode";
-import { acquireDisplayMediaWithFocusRetry } from "../utils/acquireDisplayMedia";
+import {
+  acquireDisplayMediaWithFocusRetry,
+  notePickerToStorage,
+} from "../utils/acquireDisplayMedia";
 import {
   resolveCaptureSurface,
   setCapturedSurface,
@@ -263,6 +272,7 @@ import {
   fetchScenes,
 } from "./micRecovery";
 import { runDismissStoreClears } from "./dismissCleanup";
+import { micOutcomeFields } from "./micOutcome";
 // Upload and attach separately, not through uploadAndAttachMic: the upload
 // starts before the scene POST and the attach is only needed when the id did
 // not make it into the payload.
@@ -441,6 +451,27 @@ const SESSION_STATE_INDEX_KEY = "cloudRecorderSessionStateIndex";
 // counts chunks on disk and resumes from uploadJournal, not these counters.
 const SESSION_PROGRESS_PERSIST_MS = 5000;
 const HOST_BUSY_BEAT_MS = 15000;
+const HOST_HEALTH_STAMP_MS = 5000;
+const HOST_HEALTH_IDLE_GRACE_MS = 60_000;
+
+const stampHostHealth = () => {
+  try {
+    chrome.storage.local
+      .set({
+        recorderHostHealth: {
+          ...readHeap(),
+          ...readDevice(),
+          lagP90Ms: lagTracker.snapshot().p90Ms,
+          lagMaxMs: lagTracker.snapshot().maxMs,
+          cpuPressure: pressureWatcher.snapshot().state,
+          cpuPressureWorst: pressureWatcher.snapshot().worst,
+          cpuPressureStatus: pressureWatcher.snapshot().status,
+          at: Date.now(),
+        },
+      })
+      .catch(() => {});
+  } catch {}
+};
 
 // `let` (not `const`) so ensureChunkStoreReady() can swap each instance
 // from the IDB default to an OPFS-backed adapter at session start. All
@@ -749,6 +780,7 @@ const CloudRecorder = () => {
   // (never read back from storage, which a newer take overwrites). video-ready
   // carries it so a late one cannot clear the next take's state.
   const takeAttemptIdRef = useRef(null);
+  const takeStartTimeRef = useRef(null);
   // Lets the SW hold this take's notices once a newer take records.
   const [noticeAttempt] = useState(() => trackNoticeAttempt(takeAttemptIdRef));
   useEffect(() => stampNoticeAttempt(chrome.runtime, noticeAttempt.get), []);
@@ -3812,11 +3844,9 @@ const CloudRecorder = () => {
       priorJournalIncompleteAtStart = null;
       idbStartRefusedKind = null;
       storageOpfsSessionId = null;
-      encoderKinds = {
-        screen: "mediarecorder",
-        audio: "mediarecorder",
-        camera: "mediarecorder",
-      };
+      // Null, not "mediarecorder": upload events after stop fall back to these,
+      // and the server merge would overwrite the take's real kind with it.
+      encoderKinds = { screen: null, audio: null, camera: null };
       encoderReasons = { screen: null, audio: null, camera: null };
       encoderSticky = { disabled: null, reason: null, details: null };
       trackContainers = {
@@ -4866,14 +4896,19 @@ const CloudRecorder = () => {
           lowSpace,
           critical,
         };
+        // The server sanitizer drops any other field name.
+        const pressureFields = (severity) => ({
+          reason: severity,
+          storageQuotaBytes: quota,
+          storageUsageBytes: usage,
+          availableBytes: headroom,
+        });
 
         if (quota < minQuota) {
-          void emitUploadTelemetry("upload_storage_pressure", {
-            severity: "quota-too-low",
-            quota,
-            usage,
-            headroom,
-          });
+          void emitUploadTelemetry(
+            "upload_storage_pressure",
+            pressureFields("quota-too-low")
+          );
           chrome.storage.local.set({
             memoryError: true,
             cloudRecorderDegradedMode: {
@@ -4892,12 +4927,10 @@ const CloudRecorder = () => {
         }
 
         if (critical) {
-          void emitUploadTelemetry("upload_storage_pressure", {
-            severity: "critical",
-            quota,
-            usage,
-            headroom,
-          });
+          void emitUploadTelemetry(
+            "upload_storage_pressure",
+            pressureFields("critical")
+          );
           chrome.storage.local.set({
             cloudRecorderDegradedMode: {
               reason: "critical-storage-headroom",
@@ -4917,12 +4950,10 @@ const CloudRecorder = () => {
           }
         } else if (lowSpace && !storagePressureRef.current.warned) {
           storagePressureRef.current.warned = true;
-          void emitUploadTelemetry("upload_storage_pressure", {
-            severity: "warning",
-            quota,
-            usage,
-            headroom,
-          });
+          void emitUploadTelemetry(
+            "upload_storage_pressure",
+            pressureFields("warning")
+          );
           chrome.runtime.sendMessage({
             type: "show-toast",
             message: chrome.i18n.getMessage("toastStorageLow"),
@@ -5051,6 +5082,20 @@ const CloudRecorder = () => {
       await chrome.storage.local.set(nextState);
     } catch (err) {
       console.warn("Failed to persist recording timing state:", err);
+    }
+  };
+
+  // The start time in storage says which take went live last. A take that starts
+  // past a wedged one writes its own.
+  const sharedRecordingFlagIsOurs = async () => {
+    if (takeStartTimeRef.current == null) return false;
+    try {
+      const { recordingStartTime } = await chrome.storage.local.get([
+        "recordingStartTime",
+      ]);
+      return recordingStartTime === takeStartTimeRef.current;
+    } catch {
+      return false;
     }
   };
 
@@ -6987,6 +7032,7 @@ const CloudRecorder = () => {
   };
 
   const startRecording = async () => {
+    takeStartTimeRef.current = null;
     startRefusedNoCapture = false;
     micDropRef.current = null;
     micDropHistory.current = null;
@@ -7366,6 +7412,7 @@ const CloudRecorder = () => {
         screenTimer.current.warned = warned;
 
         const recordingStartTime = Date.now();
+        takeStartTimeRef.current = recordingStartTime;
         await setRecordingTimingState({
           recording: true,
           paused: false,
@@ -7630,26 +7677,29 @@ const CloudRecorder = () => {
                 chunkIndex
               );
               if (pendingEntry) pendingEntry.endByte = endByte;
+              // Before the write: with 10 MB queued, write() waits for a full drain,
+              // which never comes while the encoder outruns the uplink, so a purge
+              // behind it let uploaded bytes fill a small disk until the take stopped.
+              screenRetainedPrefixRef.current = extendRetainedPrefix(
+                screenRetainedPrefixRef.current,
+                {
+                  index: chunkIndex,
+                  endByte,
+                  budgetBytes: currentPrefixBudget(),
+                }
+              );
+              void purgeConfirmedChunks(
+                chunksStore,
+                screenChunkByteRangesRef,
+                uploader,
+                "chunk_",
+                "screen"
+              );
               try {
                 if (write) {
                   await write;
                   consecutiveScreenFailures.current = 0;
                 }
-                screenRetainedPrefixRef.current = extendRetainedPrefix(
-                  screenRetainedPrefixRef.current,
-                  {
-                    index: chunkIndex,
-                    endByte,
-                    budgetBytes: currentPrefixBudget(),
-                  }
-                );
-                void purgeConfirmedChunks(
-                  chunksStore,
-                  screenChunkByteRangesRef,
-                  uploader,
-                  "chunk_",
-                  "screen"
-                );
               } catch (uploadErr) {
                 console.error("Failed to upload chunk to Bunny:", uploadErr);
                 noteChunkWriteFailed("screen", uploader, endByte);
@@ -8153,19 +8203,20 @@ const CloudRecorder = () => {
                 cameraChunkIndex
               );
               if (cameraPending) cameraPending.endByte = endByte;
+              // Ahead of the write for the same reason as the screen track.
+              if (cameraPersistedIndex !== null) {
+                void purgeConfirmedChunks(
+                  cameraChunksStore,
+                  cameraChunkByteRangesRef,
+                  uploader,
+                  "camera_chunk_",
+                  "camera"
+                );
+              }
               try {
                 if (write) {
                   await write;
                   consecutiveCameraFailures.current = 0;
-                }
-                if (cameraPersistedIndex !== null) {
-                  void purgeConfirmedChunks(
-                    cameraChunksStore,
-                    cameraChunkByteRangesRef,
-                    uploader,
-                    "camera_chunk_",
-                    "camera"
-                  );
                 }
               } catch (uploadErr) {
                 console.error(
@@ -8741,34 +8792,50 @@ const CloudRecorder = () => {
   // From mount, before recording begins: a host that dies during start has no
   // recording heartbeat to say how loaded it was. The service worker reads this
   // key when it reports recorder-host-lost.
-  useEffect(() => {
-    const stamp = () => {
-      try {
-        chrome.storage.local
-          .set({
-            recorderHostHealth: {
-              ...readHeap(),
-              ...readDevice(),
-              lagP90Ms: lagTracker.snapshot().p90Ms,
-              lagMaxMs: lagTracker.snapshot().maxMs,
-              cpuPressure: pressureWatcher.snapshot().state,
-              cpuPressureWorst: pressureWatcher.snapshot().worst,
-              cpuPressureStatus: pressureWatcher.snapshot().status,
-              at: Date.now(),
-            },
-          })
-          .catch(() => {});
-      } catch {}
-    };
+  // The iframe host sits hidden in every tab the toolbar was opened in, so it
+  // arms when a start reaches it and disarms once idle again: every stamp
+  // wakes every tab's storage listener.
+  const hostHealth = useRef({ timer: null, lastBusyAt: 0 });
+  const armHostHealth = () => {
+    const h = hostHealth.current;
+    h.lastBusyAt = Date.now();
+    if (h.timer) return;
     lagTracker.reset();
     lagTracker.start();
     void pressureWatcher.start();
-    stamp();
-    const id = setInterval(stamp, 5000);
+    stampHostHealth();
+    h.timer = setInterval(stampHostHealth, HOST_HEALTH_STAMP_MS);
+  };
+  const disarmHostHealth = () => {
+    const h = hostHealth.current;
+    if (!h.timer) return;
+    clearInterval(h.timer);
+    h.timer = null;
+    lagTracker.stop();
+    pressureWatcher.stop();
+  };
+  useEffect(() => {
+    if (!IS_IFRAME_CONTEXT) {
+      armHostHealth();
+      return disarmHostHealth;
+    }
+    const id = setInterval(() => {
+      if (
+        recorderSession.current ||
+        finalizeFailureRef.current ||
+        isInit.current
+      ) {
+        armHostHealth();
+      } else if (
+        Date.now() - hostHealth.current.lastBusyAt >
+        HOST_HEALTH_IDLE_GRACE_MS
+      ) {
+        disarmHostHealth();
+      }
+    }, HOST_BUSY_BEAT_MS);
     return () => {
       clearInterval(id);
-      lagTracker.stop();
-      pressureWatcher.stop();
+      disarmHostHealth();
     };
   }, []);
 
@@ -9605,6 +9672,11 @@ const CloudRecorder = () => {
         pausedAt: null,
         totalPausedMs: 0,
       });
+    } else if (await sharedRecordingFlagIsOurs()) {
+      // The next Start was claimed while this take drained. Left true, that take
+      // going live is no change of `recording`, so the start guard in the
+      // background never releases and drops the Start after it.
+      await setRecordingTimingState({ recording: false });
     }
     // The capture is released: the next take may start beside this one while
     // it finishes. The gate and the SW's session guard read these.
@@ -10252,6 +10324,28 @@ const CloudRecorder = () => {
     const willUploadMic = Boolean(stopAudio.separated && stopAudio.micRecorded);
     let micUploadPromise = null;
     let micUploadFlag = null;
+    // What became of the mic, once per take, to prod. The take is still active
+    // on the first stop; a Retry after a failed finalize is not.
+    const micOutcome = (result, reason = null, mediaId = null) => {
+      const fields = micOutcomeFields({
+        result,
+        reason,
+        mediaId,
+        willUploadMic,
+        separated: stopAudio.separated,
+        micRecorded: stopAudio.micRecorded,
+        bytes: audioBlob?.size,
+        ms: micUploadFlag ? Date.now() - micUploadFlag.at : null,
+      });
+      if (recorderSession.current?.startedAt) {
+        logForensicEvent("mic-outcome", fields);
+      } else {
+        void emitUploadTelemetry("recording_forensic_event", {
+          name: "mic-outcome",
+          ...fields,
+        });
+      }
+    };
     if (willUploadMic) {
       // Claimed before the scene POST: createSceneOrHandleMultiMode sends
       // editor-ready, and the BG starts discarding this document on arrival,
@@ -10618,6 +10712,12 @@ const CloudRecorder = () => {
           rawMicTracks: rawMicStream.current?.getAudioTracks?.().length || 0,
           audioStoreReady: audioChunkStoreReadyRef.current,
         });
+        if (!willUploadMic && audioBlob?.size > 0) {
+          micOutcome(
+            "skipped",
+            stopAudio.separated ? "mic-not-recorded" : "not-separated"
+          );
+        }
         // Gives the upload started before the silence check a short window to
         // land, so the scene can be created holding its own voice. Short
         // because the editor waits on this POST; over budget, the scene goes
@@ -10721,6 +10821,7 @@ const CloudRecorder = () => {
           diagForward("separated-mic-in-scene", {
             mediaId: String(separatedMic.mediaId).slice(0, 40),
           });
+          micOutcome("attached", "in-scene", separatedMic.mediaId);
           // The POST named the mic as its transcription source, but
           // uploadMeta.audio is still empty on a separated take and
           // handleTranscription reads it.
@@ -10792,6 +10893,7 @@ const CloudRecorder = () => {
                 attached: result.attached,
                 reason: result.reason || null,
               });
+              micOutcome("attached", result.reason || "attach", result.mediaId);
               // The scene POST had no transcription source: the mic media did
               // not exist yet, and this path builds no TUS uploader to fill
               // uploadMeta.audio.
@@ -10826,9 +10928,11 @@ const CloudRecorder = () => {
                 reason: `separated-mic-${result.reason}`,
                 uploaderType: "cloud_recorder",
               });
+              micOutcome("failed", result.reason, result.mediaId);
             }
           } catch (micErr) {
             console.warn("[CloudRecorder] separated mic upload threw:", micErr);
+            micOutcome("threw", micErr?.name || "error");
           } finally {
             await clearMicUploadFlag();
           }
@@ -12164,9 +12268,15 @@ const CloudRecorder = () => {
                   displaySurface: "browser",
                 },
               };
-              screenStream.current = await timedAcquire("screen-tab-gdm", () =>
-                navigator.mediaDevices.getDisplayMedia(displayConstraints)
-              );
+              // A picker: the start watchdog gives it the picker's budget.
+              notePickerToStorage({ openAt: Date.now() });
+              try {
+                screenStream.current = await timedAcquire("screen-tab-gdm", () =>
+                  navigator.mediaDevices.getDisplayMedia(displayConstraints)
+                );
+              } finally {
+                notePickerToStorage({ doneAt: Date.now() });
+              }
               console.log(
                 "[CloudRecorder] getDisplayMedia fallback OK after streamId rejection"
               );
@@ -12257,11 +12367,43 @@ const CloudRecorder = () => {
       // cancelled picker can't mint a project for a recording that never runs.
       let projectCreateMs = null;
       const projectPrefetch = (async () => {
-        const { projectId, multiProjectId } = await chrome.storage.local.get([
-          "projectId",
-          "multiProjectId",
-        ]);
-        if (projectId || multiProjectId) return null;
+        const { projectId, multiProjectId, multiMode, screenityToken } =
+          await chrome.storage.local.get([
+            "projectId",
+            "multiProjectId",
+            "multiMode",
+            "screenityToken",
+          ]);
+        const stored = projectId || multiProjectId;
+        if (stored) {
+          // The stored project may be in Trash or deleted by now; see
+          // storedProject.js. Only a definite answer drops it.
+          const state = await checkStoredProject(stored, {
+            token: screenityToken,
+          });
+          if (!GONE_STATES.has(state)) return null;
+          const live = await chrome.storage.local
+            .get(["projectId", "multiProjectId"])
+            .catch(() => null);
+          const clear = releaseStoredProject(live, stored);
+          // Storage names another project now; that one is reused below.
+          if (!Object.keys(clear).length) return null;
+          await chrome.storage.local.set(clear);
+          void emitUploadTelemetry("project_state_change", {
+            source: `cloudrecorder-stored-project-${state}`,
+            from: stored,
+            projectId: stored,
+            multiMode: Boolean(multiMode),
+          });
+          const toast = goneProjectToast(state);
+          chrome.runtime
+            .sendMessage({
+              type: "show-toast",
+              message: chrome.i18n.getMessage(toast.key) || toast.fallback,
+              timeout: 8000,
+            })
+            .catch(() => {});
+        }
         const now = new Date();
         const options = { day: "2-digit", month: "short", year: "numeric" };
         const endCreate = perfSpan("CloudRecorder createVideoProject");
@@ -12637,6 +12779,12 @@ const CloudRecorder = () => {
       }
 
       try {
+        // Settled before the read below: the prefetch may have dropped a
+        // stored project that is in Trash or deleted, and the read must see it.
+        const prefetched = await projectPrefetch.then(
+          (id) => ({ id }),
+          (err) => ({ err })
+        );
         const { projectId, multiMode, multiProjectId, multiSceneCount } =
           await chrome.storage.local.get([
             "projectId",
@@ -12650,9 +12798,9 @@ const CloudRecorder = () => {
 
         if (videoId) {
           // A write landing between the prefetch's read and this one (restart
-          // restoring a multi snapshot, back-to-back reuse) routes us here, so
-          // settle the prefetch rather than leaving whatever it created adrift.
-          const orphan = await projectPrefetch.catch(() => null);
+          // restoring a multi snapshot, back-to-back reuse) routes us here;
+          // whatever the prefetch created is left adrift, so report it.
+          const orphan = prefetched.id || null;
           if (orphan && orphan !== videoId) {
             void emitUploadTelemetry("project_state_change", {
               source: "cloudrecorder-prefetch-orphaned",
@@ -12671,7 +12819,8 @@ const CloudRecorder = () => {
           // Usually already resolved by the prefetch kicked off before mic
           // acquisition; falls back to a fresh create if the prefetch saw a
           // project in storage that has since been cleared.
-          videoId = await projectPrefetch;
+          if (prefetched.err) throw prefetched.err;
+          videoId = prefetched.id;
           if (!videoId) {
             const now = new Date();
             const options = { day: "2-digit", month: "short", year: "numeric" };
@@ -12928,10 +13077,12 @@ const CloudRecorder = () => {
           // Desktop picker path: non-tab mode without region, or tabPreferred forced
           // isTab=false (playground) so there's no pre-obtained streamId.
           void traceStep("pickerRequested");
+          notePickerToStorage({ openAt: Date.now() });
           chrome.desktopCapture.chooseDesktopMedia(
             ["screen", "window", "tab", "audio"],
             null,
             (streamId) => {
+              notePickerToStorage({ doneAt: Date.now() });
               chrome.runtime
                 .sendMessage({
                   type: "offscreen-diag",
@@ -13008,6 +13159,7 @@ const CloudRecorder = () => {
 
     const onMessage = (event) => {
       if (event.data.type === "crop-target") {
+        armHostHealth();
         target.current = event.data.target;
         regionRef.current = true;
         regionWidth.current = event.data.width;
@@ -13138,6 +13290,7 @@ const CloudRecorder = () => {
       if (IS_IFRAME_CONTEXT) {
         // Skip payloads targeted at offscreen; otherwise both contexts race for the stream.
         if (request.region && request._targetHost !== "offscreen") {
+          armHostHealth();
           isInit.current = true;
           pullStreamingData();
         }

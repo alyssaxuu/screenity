@@ -254,7 +254,7 @@ export class MkvMuxerWrapper {
     if (type === "audio") {
       const next = last + durationUs;
       (this as any)[key] = next;
-      return next;
+      return last;
     }
 
     if (typeof timestampUs !== "number") {

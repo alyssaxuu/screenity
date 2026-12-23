@@ -839,6 +839,10 @@
     "message": "माइक्रोफ़ोन बंद है",
     "description": "माइक्रोफ़ोन बंद टोस्ट शीर्षक"
   },
+  "micNoResponseToast": {
+    "message": "माइक्रोफ़ोन ने जवाब नहीं दिया, इसके बिना रिकॉर्डिंग हो रही है",
+    "description": "Toast when the microphone never answered at start and the take records without it"
+  },
   "noShowAgain": {
     "message": "फिर से दिखाना नहीं",
     "description": "फिर से दिखाना नहीं बटन"
@@ -1559,10 +1563,6 @@
     "message": "Fast MP4",
     "description": "WebCodecs recorder toggle label"
   },
-  "webcodecsFailedOffToast": {
-    "message": "Fast MP4 विफल — ऑफ",
-    "description": "WebCodecs failure auto-disable toast"
-  },
   "proOnboardingWelcomeTitle": {
     "message": "Screenity Pro एक्सटेंशन में आपका स्वागत है",
     "description": "Pro onboarding welcome step title"
@@ -1632,7 +1632,7 @@
     "description": "Toast when the last part of a recording could not be written to disk"
   },
   "toastStorageLow": {
-    "message": "स्टोरेज कम हो रहा है। लंबी रिकॉर्डिंग के लिए अपलोड की विश्वसनीयता कम हो सकती है।",
+    "message": "स्टोरेज कम हो रहा है। लंबी रिकॉर्डिंग समय से पहले रुक सकती है।",
     "description": "Toast shown when available storage drops below the warning threshold during recording"
   },
   "toastAudioCaptureDegraded": {
@@ -1640,7 +1640,7 @@
     "description": "Toast shown when the audio recorder is stopped early because the audio buffer limit was reached"
   },
   "toastNetworkOffline": {
-    "message": "नेटवर्क ऑफ़लाइन है। अपलोड रुका हुआ है। स्क्रीन के हिस्से स्थानीय रूप से सहेजे जा रहे हैं।",
+    "message": "आप ऑफ़लाइन हैं। आपकी रिकॉर्डिंग इस डिवाइस पर सेव हो रही है और दोबारा कनेक्ट होने पर अपलोड होगी।",
     "description": "Toast shown when the browser goes offline during a cloud recording upload"
   },
   "toastLocalCopyIncomplete": {
@@ -1953,6 +1953,14 @@
     "message": "दोबारा न दिखाएं",
     "description": "Side button: start the recording and stop prompting about unsaved recordings."
   },
+  "interruptedRecordingModalTitle": {
+    "message": "आपकी पिछली रिकॉर्डिंग बीच में रुक गई",
+    "description": "Title of the modal shown when starting a recording while an interrupted (crashed) recording can still be recovered."
+  },
+  "interruptedRecordingModalDescription": {
+    "message": "यह सेव होने से पहले रुक गई, लेकिन आप इसे अभी भी वापस पा सकते हैं। नई रिकॉर्डिंग शुरू करने पर यह हट जाएगी।",
+    "description": "Body of the interrupted-recording modal. Buttons: Record anyway, Restore last recording."
+  },
   "teleprompterLabel": {
     "message": "टेलीप्रॉम्प्टर",
     "description": "Switch label: opens the floating teleprompter window"
@@ -2222,5 +2230,21 @@
   "micReconnectingTooltip": {
     "message": "माइक डिस्कनेक्ट हो गया। फिर से कनेक्ट करने की कोशिश की जा रही है…",
     "description": "Toolbar mic button tooltip while the recorder is getting the same microphone back during a recording"
+  },
+  "trashedProjectNewVideoToast": {
+    "message": "आप जिस वीडियो में जोड़ रहे थे वह ट्रैश में है, इसलिए यह रिकॉर्डिंग एक नए वीडियो के रूप में सेव होगी।",
+    "description": "Toast at the start of a take whose saved project (open Multi session or 'Adding to' video) is in Trash; the take becomes a new video instead"
+  },
+  "missingProjectNewVideoToast": {
+    "message": "आप जिस वीडियो में जोड़ रहे थे वह अब उपलब्ध नहीं है, इसलिए यह रिकॉर्डिंग एक नए वीडियो के रूप में सेव होगी।",
+    "description": "Toast at the start of a take whose saved project (open Multi session or 'Adding to' video) was deleted or belongs to another account; the take becomes a new video instead"
+  },
+  "downloadNoRecordingToast": {
+    "message": "डाउनलोड करने के लिए कोई रिकॉर्डिंग नहीं मिली।",
+    "description": "Editor toast when Download finds no saved recording in the browser"
+  },
+  "downloadStillRecordingToast": {
+    "message": "यह रिकॉर्डिंग अभी सेव हो रही है। थोड़ी देर में फिर से कोशिश करें।",
+    "description": "Editor toast when Download is clicked while the recording file is still being written"
   }
 }

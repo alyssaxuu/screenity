@@ -76,15 +76,33 @@ const probeOne = async (label, { width, height, framerate }) => {
 // software and runs at ~4fps. Open two real encoders and check both
 // emit at rate; if the second is >2x slower, force camera onto
 // MediaRecorder. 30 frames (~1s) because 8 missed it (keyframe
-// buffering hides asymmetry until ~500ms in). 2s cap, memoized.
+// buffering hides asymmetry until ~500ms in). Memoized. The timeout is checked
+// between frames; the flush wait and the late-output grace come on top, so a
+// probe can run to about 2.8s.
 const CONCURRENT_FRAME_COUNT = 30;
 const CONCURRENT_TIMEOUT_MS = 2500;
 // Windows D3D11 HW encoder (crbug 1504122) crashes when frames pile into
 // encode() without awaiting. Cap queue depth and yield so it can drain.
 const CONCURRENT_QUEUE_YIELD_EVERY = 5;
 const CONCURRENT_MAX_QUEUE_DEPTH = 16;
+// The macOS probe paces frames instead of bursting them: a setTimeout(0) burst
+// never lets encodeQueueSize drop, so it "overflows" (5/10/15/20) on every machine.
+// 2x the capture rate with the lag allowance below means ~1.67x real time to pass.
+const CONCURRENT_PACE_FACTOR = 2;
+const CONCURRENT_PACE_MIN_FPS = 30;
+const CONCURRENT_FLUSH_MIN_MS = 500;
+// Max growth in each encoder's lag (chunk out after frame in). Growth, because a
+// cold encoder's first chunk can take 250ms. Draining late still fails: the camera
+// can't move to software mid-take (the file keeps the first encoder's avcC).
+const CONCURRENT_LAG_GROWTH_MAX_MS = 100;
+const CONCURRENT_MISSING_CHUNKS_MAX = 1;
+// Late output callbacks (crbug 529852980, see probeSingleHw): wait this long
+// before counting a short pair as missing chunks.
+const CONCURRENT_LATE_OUTPUT_MS = 150;
 
-const probeConcurrentHw = async ({ codec, framerate }) => {
+// The burst probe: Windows and Linux always, macOS when the server switches the
+// hardware camera off.
+const probeConcurrentHwBurst = async ({ codec, framerate }) => {
   if (
     typeof VideoEncoder === "undefined" ||
     typeof VideoFrame === "undefined" ||
@@ -231,6 +249,233 @@ const probeConcurrentHw = async ({ codec, framerate }) => {
   };
 };
 
+const probeConcurrentHwPaced = async ({ codec, framerate }) => {
+  if (
+    typeof VideoEncoder === "undefined" ||
+    typeof VideoFrame === "undefined" ||
+    typeof OffscreenCanvas === "undefined"
+  ) {
+    return { ran: false, reason: "no-webcodecs" };
+  }
+  const width = 1280;
+  const height = 720;
+  const config = {
+    codec,
+    width,
+    height,
+    bitrate: PROBE_BITRATE,
+    framerate,
+    bitrateMode: "constant",
+    latencyMode: "realtime",
+    hardwareAcceleration: "prefer-hardware",
+  };
+  const now = () =>
+    typeof performance !== "undefined" ? performance.now() : Date.now();
+  const makeEncoder = () => {
+    let chunks = 0;
+    let firstOutAt = null;
+    let lastOutAt = null;
+    let error = null;
+    const encoder = new VideoEncoder({
+      output: () => {
+        chunks += 1;
+        lastOutAt = now();
+        if (firstOutAt === null) firstOutAt = lastOutAt;
+      },
+      error: (err) => {
+        error = String(err?.message || err);
+      },
+    });
+    try {
+      encoder.configure(config);
+    } catch (err) {
+      try {
+        encoder.close();
+      } catch {}
+      return null;
+    }
+    return {
+      encoder,
+      getChunks: () => chunks,
+      getFirstOutAt: () => firstOutAt,
+      getLastOutAt: () => lastOutAt,
+      getError: () => error,
+      close: () => {
+        try {
+          encoder.close();
+        } catch {}
+      },
+    };
+  };
+
+  const a = makeEncoder();
+  const b = makeEncoder();
+  if (!a || !b) {
+    a?.close();
+    b?.close();
+    return { ran: false, reason: "configure-failed" };
+  }
+
+  const canvas = new OffscreenCanvas(width, height);
+  const ctx = canvas.getContext("2d");
+  if (!ctx) {
+    a.close();
+    b.close();
+    return { ran: false, reason: "no-2d-context" };
+  }
+  const started = now();
+  const paceMs = Math.max(
+    5,
+    Math.round(
+      1000 /
+        (Math.max(CONCURRENT_PACE_MIN_FPS, framerate) * CONCURRENT_PACE_FACTOR),
+    ),
+  );
+  const queueDepth = () => {
+    try {
+      return Math.max(
+        a.encoder?.encodeQueueSize ?? 0,
+        b.encoder?.encodeQueueSize ?? 0,
+      );
+    } catch {
+      return 0;
+    }
+  };
+  let queueOverflow = false;
+  let timedOut = false;
+  let fellBehind = false;
+  // Time the feed waited at the cap after both encoders had output. Counted
+  // into lag growth: the wait delays the submits that lag is measured from.
+  let heldBackMs = 0;
+  const bothWarm = () =>
+    a.getFirstOutAt() !== null && b.getFirstOutAt() !== null;
+  let framesSubmitted = 0;
+  let firstSubmitAt = null;
+  let lastSubmitAt = started;
+  for (let i = 0; i < CONCURRENT_FRAME_COUNT; i++) {
+    // Throttled timers can stretch the feed; record start waits on it.
+    if (now() - started > CONCURRENT_TIMEOUT_MS) {
+      timedOut = true;
+      break;
+    }
+    ctx.fillStyle = `hsl(${(i * 31) % 360}, 50%, 40%)`;
+    ctx.fillRect(0, 0, width, height);
+    const ts = Math.round((i * 1_000_000) / framerate);
+    const dur = Math.round(1_000_000 / framerate);
+    try {
+      const frameA = new VideoFrame(canvas, {
+        timestamp: ts,
+        duration: dur,
+      });
+      a.encoder.encode(frameA, { keyFrame: i === 0 });
+      frameA.close();
+    } catch {}
+    try {
+      const frameB = new VideoFrame(canvas, {
+        timestamp: ts,
+        duration: dur,
+      });
+      b.encoder.encode(frameB, { keyFrame: i === 0 });
+      frameB.close();
+    } catch {}
+    framesSubmitted = i + 1;
+    lastSubmitAt = now();
+    if (firstSubmitAt === null) firstSubmitAt = lastSubmitAt;
+
+    // Never feed past the cap (the D3D11 guard). A cold start fills the queue and a
+    // healthy pair drains it within a frame or two of warming up, so a longer wait
+    // once both are warm means one cannot keep up.
+    await new Promise((r) => setTimeout(r, paceMs));
+    while (queueDepth() > CONCURRENT_MAX_QUEUE_DEPTH) {
+      if (now() - started > CONCURRENT_TIMEOUT_MS) {
+        queueOverflow = true;
+        break;
+      }
+      const warm = bothWarm();
+      const waitFrom = now();
+      await new Promise((r) => setTimeout(r, paceMs));
+      if (warm) heldBackMs += now() - waitFrom;
+      if (heldBackMs > CONCURRENT_LAG_GROWTH_MAX_MS) {
+        fellBehind = true;
+        break;
+      }
+    }
+    if (queueOverflow || fellBehind) break;
+  }
+  try {
+    await Promise.race([
+      Promise.allSettled([a.encoder.flush(), b.encoder.flush()]),
+      new Promise((r) =>
+        setTimeout(
+          r,
+          Math.max(
+            CONCURRENT_FLUSH_MIN_MS,
+            CONCURRENT_TIMEOUT_MS - (now() - started),
+          ),
+        ),
+      ),
+    ]);
+  } catch {}
+  const short = (enc) =>
+    enc.getChunks() < framesSubmitted - CONCURRENT_MISSING_CHUNKS_MAX;
+  if (!fellBehind && (short(a) || short(b))) {
+    await new Promise((r) => setTimeout(r, CONCURRENT_LATE_OUTPUT_MS));
+  }
+  const elapsed = now() - started;
+  const aChunks = a.getChunks();
+  const bChunks = b.getChunks();
+  const aError = a.getError();
+  const bError = b.getError();
+  // Lag of the last chunk minus lag of the first, plus any time the feed was
+  // held back for it: how far it fell behind the paced feed.
+  const lagGrowthMs = (enc) =>
+    enc.getLastOutAt() === null || firstSubmitAt === null
+      ? null
+      : Math.round(
+          enc.getLastOutAt() -
+            lastSubmitAt -
+            (enc.getFirstOutAt() - firstSubmitAt) +
+            heldBackMs,
+        );
+  const aLagGrowthMs = lagGrowthMs(a);
+  const bLagGrowthMs = lagGrowthMs(b);
+  a.close();
+  b.close();
+  // The burst probe's checks (4-chunk floor, 2x ratio, overflow), plus keeping up.
+  const minPerEncoder = 4;
+  const keptUp = (chunks, lag) =>
+    chunks >= framesSubmitted - CONCURRENT_MISSING_CHUNKS_MAX &&
+    lag !== null &&
+    lag <= CONCURRENT_LAG_GROWTH_MAX_MS;
+  const concurrent =
+    !queueOverflow &&
+    !timedOut &&
+    !fellBehind &&
+    !aError &&
+    !bError &&
+    aChunks >= minPerEncoder &&
+    bChunks >= minPerEncoder &&
+    Math.max(aChunks, bChunks) / Math.max(1, Math.min(aChunks, bChunks)) < 2 &&
+    keptUp(aChunks, aLagGrowthMs) &&
+    keptUp(bChunks, bLagGrowthMs);
+  return {
+    ran: true,
+    concurrent,
+    aChunks,
+    bChunks,
+    framesSubmitted,
+    queueOverflow,
+    timedOut,
+    fellBehind,
+    heldBackMs: Math.round(heldBackMs),
+    aError,
+    bError,
+    aLagGrowthMs,
+    bLagGrowthMs,
+    elapsedMs: Math.round(elapsed),
+  };
+};
+
 // Output-liveness probe for screen-only recordings, which skip the concurrent
 // probe and pick an encoder on isConfigSupported alone: that misses a HW encoder
 // that configures cleanly but emits zero chunks (the "28-byte empty recording" bug).
@@ -345,6 +590,11 @@ const probeAacSupported = async () => {
   }
 };
 
+// Server kill switch (verify user.flags.macCameraHardware, mirrored by
+// Background/auth/serverFlags.js). Only an explicit false turns the Mac
+// hardware camera off and restores the burst probe; missing means on.
+export const MAC_CAMERA_HARDWARE_FLAG_KEY = "macCameraHardware";
+
 export const probeHwSlots = async ({
   framerate = 30,
 } = {}) => {
@@ -363,6 +613,24 @@ export const probeHwSlots = async ({
     framerate,
   });
 
+  // Two hardware encoders hold 30 fps each on Apple silicon and software h264 costs
+  // a third of a core or more, so a Mac that passes the paced probe uses hardware.
+  // VideoToolbox has been known to lock up, hence the server switch.
+  const ua = typeof navigator !== "undefined" ? navigator.userAgent : "";
+  const isMacUA = /Mac OS X|Macintosh/i.test(ua);
+  // Read only on macOS: elsewhere it changes nothing, and record start waits.
+  let macCameraHardwareFlag = isMacUA;
+  if (isMacUA) {
+    try {
+      const s =
+        typeof chrome !== "undefined" && chrome.storage && chrome.storage.local
+          ? await chrome.storage.local.get([MAC_CAMERA_HARDWARE_FLAG_KEY])
+          : {};
+      macCameraHardwareFlag = s?.[MAC_CAMERA_HARDWARE_FLAG_KEY] !== false;
+    } catch {}
+  }
+  const pacedMacProbe = isMacUA && macCameraHardwareFlag;
+
   // Second stage: both probes can claim supported while only one HW
   // slot exists per process (macOS especially). Diag showed camera
   // at 4fps SW fallback in this case.
@@ -373,7 +641,9 @@ export const probeHwSlots = async ({
       cameraProbe.configResolved?.codec ||
       CODEC_CANDIDATES[0];
     try {
-      concurrentProbe = await probeConcurrentHw({ codec, framerate });
+      concurrentProbe = pacedMacProbe
+        ? await probeConcurrentHwPaced({ codec, framerate })
+        : await probeConcurrentHwBurst({ codec, framerate });
     } catch {
       concurrentProbe = { ran: false, reason: "exception" };
     }
@@ -395,8 +665,8 @@ export const probeHwSlots = async ({
     } catch {}
     if (enableScreenProbe) {
       // Fresh probe rather than reusing the concurrent probe's count: that count
-      // was taken under camera contention, but at record time the camera runs
-      // software (below), so the screen encoder has the HW slot to itself.
+      // was taken under camera contention, and at record time the camera may
+      // run software (below), leaving the screen encoder the HW slot to itself.
       const screenCodec =
         screenProbe.configResolved?.codec || CODEC_CANDIDATES[0];
       try {
@@ -413,23 +683,19 @@ export const probeHwSlots = async ({
     }
   }
 
-  // macOS VideoToolbox h264 serializes per process; a second concurrent
-  // prefer-hardware silently falls back to SW at unpredictable fps.
-  // Route camera to explicit SW (below) to avoid contending the slot.
-  const ua = typeof navigator !== "undefined" ? navigator.userAgent : "";
-  const isMacUA = /Mac OS X|Macintosh/i.test(ua);
-
   // cameraHw=false still records via WebCodecs SW (same h264 MP4).
   // Only flip to MediaRecorder when isConfigSupported itself fails.
   const cameraHwAvailable =
     cameraProbe.supported &&
     (!concurrentProbe || !concurrentProbe.ran || concurrentProbe.concurrent);
 
-  // Force SW h264 for camera on macOS or when the concurrent probe
-  // showed HW starvation. Same h264 MP4 output, just SW backend.
-  const cameraPreferSoftware =
-    isMacUA ||
-    Boolean(concurrentProbe?.ran && concurrentProbe.concurrent === false);
+  // Force SW h264 for the camera on macOS (unless the switch is on and the paced
+  // probe ran and showed both encoders keeping up), or when the concurrent
+  // probe showed HW starvation. Same h264 MP4 output, just SW backend.
+  const cameraPreferSoftware = pacedMacProbe
+    ? concurrentProbe?.concurrent !== true
+    : isMacUA ||
+      Boolean(concurrentProbe?.ran && concurrentProbe.concurrent === false);
 
   // cameraHw is "viable for WebCodecs encoding". Software h264 still
   // counts; server only cares about the bitstream, not the backend.
@@ -455,6 +721,7 @@ export const probeHwSlots = async ({
       concurrent: concurrentProbe?.concurrent ?? null,
       concurrentRan: Boolean(concurrentProbe?.ran),
       isMacUA,
+      macCameraHardwareFlag,
       // - dual-hw                    → both encoders WebCodecs, both HW
       // - dual-webcodecs-camera-sw   → both encoders WebCodecs, camera SW
       //                                (Mac or HW-contended hardware)

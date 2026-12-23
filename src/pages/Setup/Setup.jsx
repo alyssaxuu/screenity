@@ -43,7 +43,17 @@ const Setup = () => {
       {!setupComplete && (
         <div className="setupContainer">
           <div className="setupImage">
-            <img src={chrome.runtime.getURL("assets/helper/pin.gif")} />
+            {/* A video, not a GIF: while this page showed, the GIF kept about
+                22% of a core busy, the video about 13%. */}
+            <video
+              src={chrome.runtime.getURL("assets/helper/pin.mp4")}
+              width={800}
+              height={568}
+              autoPlay
+              loop
+              muted
+              playsInline
+            />
           </div>
           <div className="setupText">
             <div className="setupEmoji">👋</div>
@@ -165,8 +175,9 @@ const Setup = () => {
 					align-items: center;
 				}
 
-				.setupImage img {
+				.setupImage video {
 					width: 100%;
+					height: auto;
 					border-radius: 30px;
 				}
 

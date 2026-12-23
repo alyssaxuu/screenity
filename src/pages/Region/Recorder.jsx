@@ -20,6 +20,7 @@ import {
   MIC_REACQUIRE_RATE_WINDOW_MS,
 } from "../utils/micReacquire";
 import { attachAudioContextWatchdog } from "../utils/audioContextWatchdog";
+import { createMixAudioContext } from "../utils/createMixAudioContext";
 import { beginFinalizeHeartbeat } from "../utils/finalizeHeartbeat";
 import { acquireDisplayMediaWithFocusRetry } from "../utils/acquireDisplayMedia";
 import {
@@ -911,10 +912,6 @@ const Recorder = () => {
           lastWebCodecsFailureAt: Date.now(),
           lastWebCodecsFailureCode: "start-exception",
         });
-        chrome.runtime.sendMessage({
-          type: "show-toast",
-          message: chrome.i18n.getMessage("webcodecsFailedOffToast"),
-        });
       }
       chrome.runtime.sendMessage({
         type: "recording-error",
@@ -1253,6 +1250,9 @@ const Recorder = () => {
           audioChannels: audioBusChannels.current,
           enableAudio: hasAudioTrack,
           videoEncoderConfig: selectedVideoConfig,
+          // Sound and picture count from one start. Otherwise each counts from its
+          // own first packet, and the sound's comes first, so it plays late.
+          startEpochMs: hasAudioTrack ? performance.now() : undefined,
           containerKind,
           debug: DEBUG_RECORDER,
           onFinalized: async () => {
@@ -1469,10 +1469,6 @@ const Recorder = () => {
                 }
                 // Fallback failed too; surface the original failure.
                 chrome.runtime.sendMessage({
-                  type: "show-toast",
-                  message: chrome.i18n.getMessage("webcodecsFailedOffToast"),
-                });
-                chrome.runtime.sendMessage({
                   type: "recording-error",
                   error: "stream-error",
                   why: "Fast recorder failed. Please try compatibility mode.",
@@ -1481,12 +1477,6 @@ const Recorder = () => {
               return;
             }
 
-            if (!transient) {
-              chrome.runtime.sendMessage({
-                type: "show-toast",
-                message: chrome.i18n.getMessage("webcodecsFailedOffToast"),
-              });
-            }
             chrome.runtime.sendMessage({
               type: "recording-error",
               error: "stream-error",
@@ -1523,10 +1513,6 @@ const Recorder = () => {
             chunkWriter.current = null;
             chunkBackendRef.current = null;
           }
-          chrome.runtime.sendMessage({
-            type: "show-toast",
-            message: chrome.i18n.getMessage("webcodecsFailedOffToast"),
-          });
           return false;
         }
 
@@ -2752,7 +2738,7 @@ const Recorder = () => {
       prewarmRef.current = startPrewarm(helperVideoStream.current);
       preloadWebCodecsModules();
 
-      aCtx.current = new AudioContext();
+      aCtx.current = createMixAudioContext();
       attachAudioContextWatchdog(aCtx.current, "Region");
       destination.current = aCtx.current.createMediaStreamDestination();
       liveStream.current = new MediaStream();

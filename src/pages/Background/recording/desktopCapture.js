@@ -1,5 +1,15 @@
 import { startRecorderSession } from "./openRecorderTab";
 import { perfMark } from "../../utils/perfMarks";
+import { checkProGate } from "../auth/proGate";
+import { loginWithWebsite } from "../auth/loginWithWebsite";
+import { sendMessageTab } from "../tabManagement";
+import { releaseAttemptClaim } from "./attemptLock";
+import { dispatchLocal } from "../../../messaging/messageRouter";
+
+const CLOUD_FEATURES_ENABLED =
+  process.env.SCREENITY_ENABLE_CLOUD_FEATURES === "true";
+// Content asks the gate moments before it sends desktop-capture.
+const PRO_GATE_REUSE_MS = 60 * 1000;
 
 export const desktopCapture = async (request) => {
   perfMark("BG.desktopCapture.enter", {
@@ -20,6 +30,32 @@ export const desktopCapture = async (request) => {
     return;
   }
 
+  // Backstop for any start that did not come through content's own gate.
+  const gate = await checkProGate({
+    login: loginWithWebsite,
+    storage: chrome.storage.local,
+    cloud: CLOUD_FEATURES_ENABLED,
+    maxAgeMs: PRO_GATE_REUSE_MS,
+  }).catch(() => ({ blocked: false }));
+  if (gate.blocked) {
+    perfMark("BG.desktopCapture.blocked-by-pro-gate");
+    await chrome.storage.local.set({ pendingRecording: false });
+    // No id means content's claim failed; an id-less release would drop
+    // whatever claim is current, possibly another tab's start.
+    if (request?.claimedId) {
+      await releaseAttemptClaim(request.claimedId).catch(() => {});
+    }
+    if (typeof request?.initiatingTabId === "number") {
+      // A region start sent its crop target first, so its picker may be open.
+      sendMessageTab(request.initiatingTabId, {
+        type: "pro-gate-blocked",
+        verdict: gate,
+        region: Boolean(request?.region),
+      }).catch(() => {});
+    }
+    return;
+  }
+
   chrome.storage.local.set({ sendingChunks: false });
 
   // getCurrentTab uses lastFocusedWindow which races with editor-open focus pulls;
@@ -29,5 +65,14 @@ export const desktopCapture = async (request) => {
       ? request.initiatingTabId
       : null;
 
-  startRecorderSession(request, initiatingTabId);
+  // The sender doesn't await this, so an uncaught throw leaves the start pending.
+  startRecorderSession(request, initiatingTabId).catch((err) => {
+    console.error("[Screenity][desktopCapture] start failed", err);
+    void dispatchLocal({
+      type: "recording-error",
+      error: "stream-error",
+      why: "start session failed: " + String(err?.message || err),
+      errorCode: "REC_START_SESSION_THREW",
+    });
+  });
 };

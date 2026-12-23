@@ -47,6 +47,8 @@ import {
 import { avcCodecForSize, exceedsAvcL42 } from "../../../media/avcLevel";
 import { RESOLUTION_UNSUPPORTED_CODE } from "../../../media/fastRecorderGate";
 import { claimPrewarmedEncoder, getRecentPrewarmHwError } from "../encoderPrewarm";
+import { insertParamSets, planParamSets, toBytes } from "./avcParamSets";
+import { getAacPrimingUs } from "./aacPriming";
 // Lazy-load Mp4MuxerWrapper so its ~3MB mediabunny static import doesn't
 // drag into recorder.bundle.js cold start (dominates click-record latency).
 let _mp4MuxerWrapperPromise = null;
@@ -381,6 +383,7 @@ export class WebCodecsRecorder {
     // One-shot: surfaces SPS+PPS bytes once for OPFS persistence so a
     // tab-kill recovery can reconstruct MP4 without the muxer.
     this._decoderConfigEmitted = false;
+    this._resetParamSetState();
 
     // Diagnostic counters. The framesFromMSTP vs framesFed gap points to
     // MSTP-side issues; framesFed vs chunksOut catches the silent
@@ -571,6 +574,7 @@ export class WebCodecsRecorder {
     this._attachVisibilityListener();
     this._attachDeviceChangeListener();
     this._decoderConfigEmitted = false;
+    this._resetParamSetState();
     this._videoFrameIndex = 0;
     this._videoStartUs = null;
     this._frameDurationUs = null;
@@ -780,8 +784,13 @@ export class WebCodecsRecorder {
 
         // Init audio first so _audioReady=true when both loops launch
         // together, avoiding audio prebuffer before video starts.
+        let primingUs = null;
         if (this._pendingAudioConfig) {
           const endAudioInit = perfSpan("WCR.initAudioEncoder");
+          // Measured alongside the encoder and muxer setup below.
+          if (this.containerKind !== "webm") {
+            primingUs = getAacPrimingUs(this._pendingAudioConfig);
+          }
           await this.initAudioEncoder(this._pendingAudioConfig);
           this._audioReady = true;
           endAudioInit();
@@ -842,6 +851,10 @@ export class WebCodecsRecorder {
         const endVidInit = perfSpan("WCR.initVideoEncoder");
         await this.initVideoEncoder(videoConfig.config, videoConfig.codec);
         endVidInit();
+
+        if (primingUs) {
+          this.muxer.setAudioPrimingUs(await primingUs);
+        }
 
         await Promise.resolve();
 
@@ -1533,6 +1546,8 @@ export class WebCodecsRecorder {
       encoderConstructCount: this._encoderConstructCount,
       closedEncoderDrops: this._closedEncoderDrops,
       closedEncoderRebuilds: this._closedEncoderRebuilds,
+      inBandParamSetKeyframes: this._inBandKeyframes,
+      inBandParamSetsSkipped: this._inBandSkipped,
       encoderErrorDecisions: this._encErrDecisions.slice(),
       lastWebCodecsFailureCode: this._lastFailureCode || null,
       ...(this._muxerDiag() || {}),
@@ -2165,6 +2180,9 @@ export class WebCodecsRecorder {
     // can rebuild the VideoEncoder with the same handlers.
     const videoEncoderOutput = (chunk, meta) => {
         this._noteEncodeOutput(chunk.timestamp);
+        // Before the replay below: only a config the encoder emitted itself
+        // can signal a switch to different parameter sets.
+        const ownDecoderConfig = meta?.decoderConfig || null;
         // An adopted encoder already emitted its decoderConfig to the prewarm's
         // discard sink, and Chrome only re-emits when the reported config
         // changes. Without a replay of the one captured at warmup the muxer
@@ -2286,6 +2304,7 @@ export class WebCodecsRecorder {
           }
         }
 
+        chunk = this._withEncoderParamSets(chunk, meta, ownDecoderConfig);
         this.muxer.addVideoChunk(chunk, meta);
     };
     const videoEncoderError = (err) => {
@@ -2962,6 +2981,73 @@ export class WebCodecsRecorder {
     this._encErrDecisions.push(token);
     if (this._encErrDecisions.length > 5) this._encErrDecisions.shift();
     return token;
+  }
+
+  _resetParamSetState() {
+    this._muxedAvcC = null;
+    this._inBandParamSets = null;
+    this._inBandLengthSize = 0;
+    this._inBandKeyframes = 0;
+    this._inBandSkipped = null;
+  }
+
+  // The file keeps the avcC of the first chunk muxed. After a rebuild on the other
+  // backend (hardware <-> software) keyframes must carry their own SPS/PPS in-band or
+  // they don't decode. Before that, chunks pass through untouched (avcParamSets.js).
+  _withEncoderParamSets(chunk, meta, ownDecoderConfig) {
+    const codec = this.actualVideoCodec || meta?.decoderConfig?.codec;
+    if (typeof codec !== "string" || !codec.startsWith("avc")) return chunk;
+    if (!this._muxedAvcC) {
+      const first = toBytes(meta?.decoderConfig?.description);
+      if (first) this._muxedAvcC = first.slice();
+      return chunk;
+    }
+    const own = toBytes(ownDecoderConfig?.description);
+    if (own) {
+      const plan = planParamSets(
+        this._muxedAvcC,
+        own,
+        this._inBandKeyframes > 0,
+      );
+      this._inBandParamSets = plan.inBand;
+      this._inBandLengthSize = plan.lengthSize;
+      if (plan.skipped) {
+        this._inBandSkipped = plan.skipped;
+        this.warn("[WCR] encoder parameter sets changed; cannot carry them in-band", {
+          reason: plan.skipped,
+        });
+        try {
+          diagForward("recorder-param-sets-skipped", { reason: plan.skipped });
+        } catch {}
+      }
+    }
+    if (!this._inBandParamSets || chunk.type !== "key") return chunk;
+    try {
+      const data = new Uint8Array(chunk.byteLength);
+      chunk.copyTo(data);
+      const next = new EncodedVideoChunk({
+        type: "key",
+        timestamp: chunk.timestamp,
+        duration: chunk.duration ?? undefined,
+        data: insertParamSets(data, this._inBandParamSets, this._inBandLengthSize),
+      });
+      this._inBandKeyframes += 1;
+      if (this._inBandKeyframes === 1) {
+        this.warn("[WCR] encoder parameter sets changed; carrying them in-band", {
+          hardwareAcceleration: this._activeVideoConfig?.hardwareAcceleration,
+        });
+        try {
+          diagForward("recorder-param-sets-in-band", {
+            hardwareAcceleration: this._activeVideoConfig?.hardwareAcceleration,
+            reason: this._swRetryReason || null,
+          });
+        } catch {}
+      }
+      return next;
+    } catch (err) {
+      this.warn("[WCR] in-band parameter sets failed", err);
+      return chunk;
+    }
   }
 
   // Fresh construct/configure with the same handlers. Error handler is

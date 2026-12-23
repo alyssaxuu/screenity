@@ -15,6 +15,8 @@ import ReviewBanner from "./components/global/ReviewBanner";
 import { ContentStateContext } from "./context/ContentState";
 import { diagForward } from "../utils/diagForward";
 import { triggerSupportDownload } from "../utils/triggerSupportDownload";
+import { downloadResolvedRecording } from "./recorderStorage/resolveRecordingFile";
+import { showDownloadStatusToast } from "./utils/editorToast";
 import GradientBackground from "../Components/GradientBackground";
 
 const EditorApp = () => {
@@ -234,10 +236,17 @@ const EditorApp = () => {
                   contentState.openModal(
                     chrome.i18n.getMessage("havingIssuesModalTitle"),
                     chrome.i18n.getMessage("havingIssuesModalDescription"),
-                    chrome.i18n.getMessage("restoreRecording"),
+                    chrome.i18n.getMessage("rawRecordingModalButton"),
                     chrome.i18n.getMessage("havingIssuesModalButton2"),
                     () => {
-                      chrome.runtime.sendMessage({ type: "restore-recording" });
+                      // Save the take straight from storage. Restoring reopens
+                      // this editor, which is no help when the editor itself
+                      // is what fails on this recording.
+                      downloadResolvedRecording(contentState?.title, (status) => {
+                        diagForward("sandbox-help-download", { status });
+                        if (status === "started") return;
+                        showDownloadStatusToast(contentState, status);
+                      });
                     },
                     () => {
                       triggerSupportDownload({ source: "sandbox-report-bug" });
@@ -246,7 +255,7 @@ const EditorApp = () => {
                     null,
                     null,
                     null,
-                    false,
+                    true,
                     chrome.i18n.getMessage("getHelpButton"),
                     () => {
                       triggerSupportDownload({ source: "processing-stuck" });

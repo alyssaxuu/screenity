@@ -424,6 +424,7 @@ const postTelemetry = async (type, fields = {}) => {
     const { screenityToken } = await chrome.storage.local.get([
       "screenityToken",
     ]);
+    if (!screenityToken) return;
     const version = chrome?.runtime?.getManifest?.()?.version || null;
     const mediaId = fields.mediaId || null;
     const body = {
@@ -460,9 +461,9 @@ const postTelemetry = async (type, fields = {}) => {
         "Content-Type": "application/json",
         "x-screenity-source": "extension",
         ...(version ? { "x-screenity-ext-version": version } : {}),
-        ...(screenityToken ? { Authorization: `Bearer ${screenityToken}` } : {}),
+        Authorization: `Bearer ${screenityToken}`,
       },
-      credentials: "include",
+      credentials: "omit",
       body: JSON.stringify(body),
     });
   } catch {}
@@ -1150,8 +1151,21 @@ const settleSession = async (sessionId, all) => {
       backend: backends.audio || "idb",
       targetMediaId: mediaFor("screen") || mediaFor("camera"),
       awaitScene: true,
+      // A take that finished as completed got past its scene POST, so the scan
+      // may read a project without its scene as the scene being gone.
+      sceneCreated: isAwaiting && session.awaitingOutcome !== "failed",
     });
     micHeld = true;
+  }
+  // Settling would strip the hold and put the take back to awaiting-confirm,
+  // which the held list hides, until the overdue sweep holds it again. The
+  // voice is still only on disk, so the take stays held and listed.
+  if (micHeld && wasUnconfirmed) {
+    // The scan may have attached it while this pass ran; holding then would
+    // leave a hold nothing lifts.
+    const fresh = (await chrome.storage.local.get([snapKey]))?.[snapKey];
+    if (fresh?.micAttached === true) return null;
+    return heldUpdate("mic-unattached");
   }
 
   // An open editor may still be playing this take from disk. Read fresh: one

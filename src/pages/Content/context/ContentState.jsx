@@ -10,6 +10,7 @@ import React, {
 import { updateFromStorage } from "./utils/updateFromStorage";
 import { resendCropTargetAfterFocus } from "./cropTargetGate";
 import { cameraPipOnOtherTab } from "../teleprompter/prompterRules";
+import { proGateBlockState } from "../utils/proGateBlock";
 import {
   getPrompterWindow,
   waitForPipOpening,
@@ -757,6 +758,9 @@ const ContentState = (props) => {
           type: "claim-recording-attempt",
         });
         attempt.claimedId = claimed?.attemptId || null;
+        if (attempt.claimedId) {
+          void traceStep("claimed", { claimedId: attempt.claimedId });
+        }
       } catch {}
       // Scoped to the id this click claimed, so a newer click's claim survives.
       const releaseClaim = () => {
@@ -782,6 +786,20 @@ const ContentState = (props) => {
         // until the countdown appears, then it's permanently off.
         countdownEverShown: false,
       }));
+
+      if (CLOUD_FEATURES_ENABLED) {
+        let gate = null;
+        try {
+          gate = await chrome.runtime.sendMessage({ type: "check-pro-gate" });
+        } catch {}
+        if (gate?.blocked) {
+          setStartFlowOutcome("cancelled", { error: "pro-required" });
+          releaseClaim();
+          chrome.storage.local.set({ pendingRecording: false });
+          setContentState((prev) => ({ ...prev, ...proGateBlockState(gate) }));
+          return;
+        }
+      }
 
       let permission = false;
 
@@ -815,7 +833,11 @@ const ContentState = (props) => {
             () => {
               window.open(process.env.SCREENITY_APP_BASE, "_blank");
             },
-            () => {}
+            () => {},
+            null,
+            null,
+            null,
+            true
           );
         } else if (!success) {
           const isSubError = error === "Subscription inactive";
@@ -869,7 +891,11 @@ const ContentState = (props) => {
             },
             () => {
               apiIssueModalRef.current = false;
-            }
+            },
+            null,
+            null,
+            null,
+            true
           );
         }
 
@@ -1047,6 +1073,7 @@ const ContentState = (props) => {
             contentStateRef.current.recordingType === "camera"
               ? true
               : false,
+          claimedId: attempt.claimedId || null,
         });
         // The start gate reads this before the new pick lands.
         chrome.storage.local.remove("surface").catch(() => {});
@@ -1125,6 +1152,7 @@ const ContentState = (props) => {
           offscreenRecording: contentStateRef.current.offscreenRecording,
           camera:
             contentStateRef.current.recordingType === "camera" ? true : false,
+          claimedId: attempt.claimedId || null,
         });
         traceStep("desktopCaptureSent");
         chrome.storage.local.remove("surface").catch(() => {});
@@ -1169,7 +1197,7 @@ const ContentState = (props) => {
 
   const tryRestartRecording = useCallback(() => {
     if (!contentStateRef.current.paused) {
-      contentStateRef.current.pauseRecording();
+      contentStateRef.current.pauseRecording(true);
     }
     contentStateRef.current.openModal(
       chrome.i18n.getMessage("restartModalTitle"),
@@ -1347,7 +1375,11 @@ const ContentState = (props) => {
             chrome.i18n.getMessage("learnMoreDot"),
             URL2,
             true,
-            false
+            false,
+            () => {},
+            // Escape only closes; it must not count as "Don't show again".
+            () => {},
+            true
           );
         }
       }
@@ -1767,6 +1799,9 @@ const ContentState = (props) => {
         const snap = await chrome.storage.local.get(["recorderLiveProgress"]);
         live = snap?.recorderLiveProgress || null;
       } catch {}
+      chrome.runtime
+        .sendMessage({ type: "start-stuck-content", state })
+        .catch(() => {});
       setStartFlowOutcome("stuck", {
         stuck: {
           state,

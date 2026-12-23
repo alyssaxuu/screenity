@@ -288,7 +288,9 @@ const ToolbarWrap = () => {
     });
   };
 
-  useEffect(() => {
+  // Before first paint: after it, the toolbar showed mid-page for ~120 ms and
+  // then jumped to its saved spot, in the recording too.
+  useLayoutEffect(() => {
     let x = contentState.toolbarPosition.offsetX;
     let y = contentState.toolbarPosition.offsetY;
 
@@ -458,6 +460,7 @@ const ToolbarWrap = () => {
                   contentState.openToast(
                     chrome.i18n.getMessage("reopenToolbarToast"),
                     () => {},
+                    3000,
                   );
                 }
 
@@ -469,7 +472,7 @@ const ToolbarWrap = () => {
                   drawingMode: false,
                   blurMode: false,
                 }));
-                // Wait for toast (~3s) before real hide.
+                // Wait for the 3s toast before real hide.
                 setTimeout(() => {
                   setContentState((prev) => ({
                     ...prev,

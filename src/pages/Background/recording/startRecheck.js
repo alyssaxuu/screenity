@@ -17,6 +17,25 @@ export const isWatchedStart = (reply) =>
   reply?.accepted === true &&
   (reply?.host === "iframe" || reply?.host === "offscreen");
 
+// Names a start that never stamped progress: what the recorder did with the
+// message, or that its own take frame dropped it. "none": no recorder ran it.
+export function silentStartStage(snap, startDispatchedAt) {
+  const receipt = snap?.recorderStartReceipt || null;
+  if (typeof receipt?.ts === "number" && receipt.ts >= startDispatchedAt) {
+    return `rx-${String(receipt.outcome || "unknown")}`.slice(0, 40);
+  }
+  const drop = snap?.lastTakeFrameDrop || null;
+  if (
+    typeof drop?.ts === "number" &&
+    drop.ts >= startDispatchedAt &&
+    drop.takeId &&
+    drop.takeId === snap?.activeRecorderTakeId
+  ) {
+    return `frame-dropped-${drop.finishing ? "finishing" : "inactive"}`;
+  }
+  return "none";
+}
+
 export function judgeStartRecheck(snap, startDispatchedAt, now) {
   if (snap?.recording) return { verdict: "recording" };
   // The error path, a cancel, a stop, or a closed tab/document already ended
@@ -41,7 +60,7 @@ export function judgeStartRecheck(snap, startDispatchedAt, now) {
   // No writer at all reads the same as a stalled one, so keep them apart.
   const stage = isThisStart
     ? String(progress.stage || "unknown").slice(0, 40)
-    : "none";
+    : silentStartStage(snap, startDispatchedAt);
   const stalledMs = isThisStart ? now - progress.ts : null;
   const trackEnd = snap?.lastTrackEndEvent || null;
   if (trackEnd?.ts && trackEnd.ts >= startDispatchedAt) {

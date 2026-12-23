@@ -2,10 +2,9 @@
 // Manifest content_scripts only auto-inject on future page loads, so without
 // this those tabs can't record until they're reloaded.
 //
-// Paced deliberately: the bundle is ~1MB, and injecting it into every open tab
-// at once has each tab's renderer parse, execute and mount the React tree
-// simultaneously. With a couple of dozen tabs that saturates the CPU and the
-// whole browser goes sluggish, tab switching included.
+// Paced so a few hundred tabs don't contend with a recording start. The stub is
+// small, but shown tabs also pull in the UI (~1MB), and injecting that into
+// every open tab at once saturated the CPU.
 const INJECT_CONCURRENCY = 3;
 // Long tail: one at a time with a gap, so a few hundred stale tabs cost
 // background time instead of a pinned CPU.
@@ -40,29 +39,59 @@ const runPool = async (jobs, limit) => {
   await Promise.all(workers);
 };
 
-// A reload orphans every tab's content script, and the clicked tab shouldn't
-// wait behind the backfill queue.
-export const injectContentScriptIntoTab = async (tabId) => {
-  if (typeof tabId !== "number") return false;
-  const contentScripts = chrome.runtime.getManifest().content_scripts || [];
-  const files = contentScripts.flatMap((cs) => cs.js || []);
-  if (files.length === 0) return false;
-  try {
-    await chrome.scripting.executeScript({ target: { tabId }, files });
-    return true;
-  } catch {
-    return false;
+// The manifest only injects a small stub (Content/stub.js). The full UI is
+// injected here, when the stub reports its tab was shown or something needs
+// the UI now (popup, shortcut, tab switch during a take).
+const CONTENT_UI_FILE = "contentScript.bundle.js";
+// The UI's message listener registers after React's first commit, so the
+// script having run is not enough to send to it.
+const UI_READY_POLL_MS = 20;
+const UI_READY_TIMEOUT_MS = 5000;
+
+const contentUiInFlight = new Map();
+
+const waitForContentUi = async (tabId) => {
+  const deadline = Date.now() + UI_READY_TIMEOUT_MS;
+  while (Date.now() < deadline) {
+    if (await hasContentScript(tabId)) return true;
+    await new Promise((r) => setTimeout(r, UI_READY_POLL_MS));
   }
+  return false;
+};
+
+// Resolves true once the tab's UI takes messages. A UI injected here missed
+// the state pushed when its page loaded, so that is sent again first.
+// Concurrent callers for one tab share a single injection.
+export const ensureContentUi = (tabId) => {
+  if (typeof tabId !== "number") return Promise.resolve(false);
+  const pending = contentUiInFlight.get(tabId);
+  if (pending) return pending;
+  const run = (async () => {
+    if (await hasContentScript(tabId)) return true;
+    try {
+      await chrome.scripting.executeScript({
+        target: { tabId },
+        files: [CONTENT_UI_FILE],
+      });
+    } catch {
+      return false;
+    }
+    if (!(await waitForContentUi(tabId))) return false;
+    const { syncTabState } = await import("./syncTabState");
+    await syncTabState(tabId, { freshUi: true }).catch(() => {});
+    return true;
+  })().finally(() => contentUiInFlight.delete(tabId));
+  contentUiInFlight.set(tabId, run);
+  return run;
 };
 
 // Pings first: a blind send to a loading tab hangs instead of erroring, which
-// is what made the popup take minutes. A resend would toggle the popup twice.
+// is what made the popup take minutes. A resend would toggle the popup twice,
+// so this waits for the UI's listener instead of retrying the send.
 export const sendMessageEnsuringContentScript = async (tabId, message) => {
   const { sendMessageTab } = await import("../tabManagement");
-  if (!(await hasContentScript(tabId))) {
-    if (!(await injectContentScriptIntoTab(tabId))) {
-      throw new Error(`content script injection failed for tab ${tabId}`);
-    }
+  if (!(await ensureContentUi(tabId))) {
+    throw new Error(`content UI unavailable in tab ${tabId}`);
   }
   return sendMessageTab(tabId, message);
 };

@@ -839,6 +839,10 @@
     "message": "麥克風已停用",
     "description": "Microphone disabled toast title"
   },
+  "micNoResponseToast": {
+    "message": "麥克風沒有回應，將在沒有麥克風的情況下錄製",
+    "description": "Toast when the microphone never answered at start and the take records without it"
+  },
   "noShowAgain": {
     "message": "不要再顯示",
     "description": "Don't show again button"
@@ -1559,10 +1563,6 @@
     "message": "快速 MP4",
     "description": "WebCodecs recorder toggle label"
   },
-  "webcodecsFailedOffToast": {
-    "message": "快速 MP4 失敗 — 關閉",
-    "description": "WebCodecs failure auto-disable toast"
-  },
   "proOnboardingWelcomeTitle": {
     "message": "歡迎使用 Screenity Pro 擴充功能",
     "description": "Pro onboarding welcome step title"
@@ -1632,7 +1632,7 @@
     "description": "Toast when the last part of a recording could not be written to disk"
   },
   "toastStorageLow": {
-    "message": "儲存空間不足。錄製時間較長時，上傳的穩定性可能會下降。",
+    "message": "儲存空間不足。較長的錄製可能會提早停止。",
     "description": "Toast shown when available storage drops below the warning threshold during recording"
   },
   "toastAudioCaptureDegraded": {
@@ -1640,7 +1640,7 @@
     "description": "Toast shown when the audio recorder is stopped early because the audio buffer limit was reached"
   },
   "toastNetworkOffline": {
-    "message": "網路已離線。上傳已暫停。螢幕片段已儲存在本機。",
+    "message": "您已離線。錄製內容正在儲存到此裝置，重新連線後會自動上傳。",
     "description": "Toast shown when the browser goes offline during a cloud recording upload"
   },
   "toastLocalCopyIncomplete": {
@@ -1953,6 +1953,14 @@
     "message": "不再顯示",
     "description": "Side button: start the recording and stop prompting about unsaved recordings."
   },
+  "interruptedRecordingModalTitle": {
+    "message": "你的上一段錄製已中斷",
+    "description": "Title of the modal shown when starting a recording while an interrupted (crashed) recording can still be recovered."
+  },
+  "interruptedRecordingModalDescription": {
+    "message": "它在儲存前就停止了，但仍可復原。開始新的錄製會將其刪除。",
+    "description": "Body of the interrupted-recording modal. Buttons: Record anyway, Restore last recording."
+  },
   "teleprompterLabel": {
     "message": "提詞機",
     "description": "Switch label: opens the floating teleprompter window"
@@ -2222,5 +2230,21 @@
   "micReconnectingTooltip": {
     "message": "麥克風已中斷連線。正在嘗試重新連線…",
     "description": "Toolbar mic button tooltip while the recorder is getting the same microphone back during a recording"
+  },
+  "trashedProjectNewVideoToast": {
+    "message": "你正在新增內容的影片已在垃圾桶中，因此這段錄製將另存為新影片。",
+    "description": "Toast at the start of a take whose saved project (open Multi session or 'Adding to' video) is in Trash; the take becomes a new video instead"
+  },
+  "missingProjectNewVideoToast": {
+    "message": "你正在新增內容的影片已無法使用，因此這段錄製將另存為新影片。",
+    "description": "Toast at the start of a take whose saved project (open Multi session or 'Adding to' video) was deleted or belongs to another account; the take becomes a new video instead"
+  },
+  "downloadNoRecordingToast": {
+    "message": "找不到可下載的錄製。",
+    "description": "Editor toast when Download finds no saved recording in the browser"
+  },
+  "downloadStillRecordingToast": {
+    "message": "這段錄製仍在儲存中。請稍後再試。",
+    "description": "Editor toast when Download is clicked while the recording file is still being written"
   }
 }

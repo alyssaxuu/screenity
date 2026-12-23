@@ -820,6 +820,8 @@ button {
   border-radius: $container-border-radius;
   padding: 0 12px;
   height: 24px;
+  flex-shrink: 0;
+  white-space: nowrap;
   font-size: 13px;
   cursor: pointer;
   display: inline-flex;

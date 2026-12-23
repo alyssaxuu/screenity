@@ -5,7 +5,7 @@ import { buildDiagnosticZip } from "../../../utils/buildDiagnosticZip";
 import { downloadResolvedRecording } from "../../recorderStorage/resolveRecordingFile";
 import { stageBlobToOpfs } from "../../recorderStorage/stageBlobToOpfs";
 import { diagForward } from "../../../utils/diagForward";
-import { showEditorToast } from "../../utils/editorToast";
+import { showDownloadStatusToast } from "../../utils/editorToast";
 
 import { ReactSVG } from "react-svg";
 
@@ -108,6 +108,10 @@ const RightPanel = () => {
           chrome.i18n.getMessage("closeModalLabel"),
           action,
           () => {},
+          null,
+          null,
+          null,
+          true,
         );
       }
 
@@ -324,11 +328,7 @@ const RightPanel = () => {
             // the editor unable to load). Recover straight from the OPFS file.
             await downloadResolvedRecording(s.title, (status) => {
               if (status === "started") return;
-              showEditorToast(
-                contentStateRef.current,
-                chrome.i18n.getMessage("rawRecordingModalTitle") +
-                  (status === "active" ? "" : ": no data"),
-              );
+              showDownloadStatusToast(contentStateRef.current, status);
             });
             return;
           }
@@ -405,14 +405,15 @@ const RightPanel = () => {
                 "[Screenity] raw download fallback failed:",
                 fallbackErr,
               );
-              showEditorToast(
-                contentStateRef.current,
-                chrome.i18n.getMessage("rawRecordingModalTitle") + ": failed",
-              );
+              showDownloadStatusToast(contentStateRef.current, "failed");
             }
           }
         },
-        () => {}
+        () => {},
+        null,
+        null,
+        null,
+        true,
       );
     }
   };
@@ -457,6 +458,10 @@ const RightPanel = () => {
           }
         },
         () => {},
+        null,
+        null,
+        null,
+        true,
       );
     }
   };
@@ -1113,7 +1118,7 @@ const RightPanel = () => {
                     {chrome.i18n.getMessage("troubleshootButtonTitle")}
                   </div>
                   <div className={styles.buttonDescription}>
-                    {chrome.i18n.getMessage("troubleshootButtonDescription")}
+                    {chrome.i18n.getMessage("troubleShootButtonDescription")}
                   </div>
                 </div>
                 <div className={styles.buttonRight}>

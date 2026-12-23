@@ -92,11 +92,18 @@ export const shouldDeliverToTabRecorder = ({ msg, stopped, superseded }) => {
   return true;
 };
 
+const noteTakeFrameDrop = (storage, info) => {
+  try {
+    storage?.set?.({ lastTakeFrameDrop: { ts: Date.now(), ...info } });
+  } catch {}
+};
+
 // Runs in a take frame before any recorder module loads.
 export const installTakeFrame = ({
   takeId,
   win = window,
   runtime = chrome.runtime,
+  storage = globalThis.chrome?.storage?.local,
 }) => {
   const state = { takeId, finishing: false };
   win.__takeFrame = state;
@@ -126,7 +133,19 @@ export const installTakeFrame = ({
         finishing: state.finishing,
         inHost: Boolean(registry),
       });
-      if (!ok) return false;
+      if (!ok) {
+        // Otherwise the start-fail check can't tell a filtered start from a dead frame.
+        if (msg?.type === "start-recording-tab") {
+          noteTakeFrameDrop(storage, {
+            type: msg.type,
+            takeId,
+            activeTakeId: registry?.activeTakeId ?? null,
+            inHost: Boolean(registry),
+            finishing: state.finishing,
+          });
+        }
+        return false;
+      }
       return fn(msg, sender, sendResponse);
     };
     wrapped.set(fn, filtered);

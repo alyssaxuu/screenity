@@ -29,6 +29,9 @@ const MAX_MARKER_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 // Each attempt re-POSTs the whole mic file, so failures we can't classify
 // still have to stop costing bandwidth.
 const MAX_ATTEMPTS = 3;
+// Well past any scene POST or crash recovery, so a 404 this late is the
+// project being gone rather than a different account being signed in.
+const PROJECT_GONE_AFTER_MS = 24 * 60 * 60 * 1000;
 
 // Failures a retry can never fix: body too big, shape rejected, scene gone.
 // Each retry re-POSTs hundreds of MB per worker wake and orphans a Storage
@@ -38,6 +41,7 @@ const isPermanent = (reason) => {
   if (r === "no-chunks") return true;
   if (r.startsWith("upload-unsupported-mime")) return true;
   if (r === "upload-too-large") return true;
+  if (r === "upload-empty-blob") return true;
   return /^(upload|attach)-http-(400|404|413|415|422)$/.test(r);
 };
 
@@ -231,7 +235,8 @@ export const uploadAndAttachMic = async ({
   // A media a failed attach left on Storage: attach it again, send nothing.
   reuseMediaId = null,
 }) => {
-  let foreign = false;
+  // Null while the store has not been read, as on the reuse path.
+  let foreign = null;
   let mediaId = reuseMediaId;
   if (!mediaId) {
     const found = await collectMicChunksFor(store, sessionIds || sessionId);
@@ -380,8 +385,18 @@ const restoreAttempts = async (marker, result = null) => {
   } catch {}
 };
 
-// An answered refusal of a reused media: it is gone or not attachable, so the
-// next pass uploads afresh.
+// The attempt already counted; only the media id is added.
+const keepUploadedMedia = async (marker, mediaId) => {
+  try {
+    const map = await readMarkerMap();
+    if (!map[marker.sceneId]) return;
+    map[marker.sceneId] = { ...map[marker.sceneId], uploadedMediaId: mediaId };
+    await chrome.storage.local.set({ [MARKER_KEY]: map });
+  } catch {}
+};
+
+// The server says the reused media is not an attachable mic (gone, or not
+// this user's), so the next pass uploads afresh.
 const dropUploadedMedia = async (marker) => {
   try {
     const map = await readMarkerMap();
@@ -392,8 +407,9 @@ const dropUploadedMedia = async (marker) => {
   } catch {}
 };
 
-// Every scene of the project, or null when the server could not be asked.
-export const fetchScenes = async ({ projectId }, token) => {
+// The project's scenes, { gone: true } on a 404, or null when the server could
+// not be asked.
+const fetchProject = async ({ projectId }, token) => {
   if (!API_BASE || !token || !projectId) return null;
   try {
     // Uncached, or a "not yet" answer sticks for a minute.
@@ -401,22 +417,94 @@ export const fetchScenes = async ({ projectId }, token) => {
       headers: { Authorization: `Bearer ${token}` },
       credentials: "include",
     });
+    if (res.status === 404) return { gone: true };
     if (!res.ok) return null;
     const body = await res.json().catch(() => null);
-    return body?.video?.data?.scenes || null;
+    const scenes = body?.video?.data?.scenes;
+    if (!scenes || typeof scenes !== "object") return null;
+    return { scenes };
   } catch {
     return null;
   }
 };
 
-const fetchScene = async ({ projectId, sceneId }, token) => {
-  if (!sceneId) return null;
-  const scenes = await fetchScenes({ projectId }, token);
-  return scenes?.[sceneId] || null;
+// Every scene of the project, or null when the server could not be asked.
+export const fetchScenes = async ({ projectId }, token) =>
+  (await fetchProject({ projectId }, token))?.scenes || null;
+
+// The scene that holds this take now. The editor can delete the recorded scene and
+// re-create it under a new id with no alias, so the last resort is matching the
+// take's video. The project read omits aliases; the server's attach resolves them.
+export const findTakeScene = (project, marker) => {
+  const scenes = project?.scenes;
+  if (!scenes || typeof scenes !== "object" || !marker) return null;
+  const has = (id) =>
+    typeof id === "string" && id !== "" && Object.hasOwn(scenes, id) && Boolean(scenes[id]);
+  const own = [
+    [marker.effectiveSceneId, "effective"],
+    [marker.sceneId, "given"],
+  ];
+  for (const [id, by] of own) {
+    if (has(id)) return { sceneId: id, scene: scenes[id], by };
+  }
+  const media = marker.targetMediaId ? String(marker.targetMediaId) : null;
+  if (!media) return null;
+  for (const [id, scene] of Object.entries(scenes)) {
+    const holds = [scene?.screen?.mediaId, scene?.camera?.mediaId].some(
+      (m) => m != null && String(m) === media
+    );
+    if (holds) return { sceneId: id, scene, by: "media" };
+  }
+  return null;
+};
+
+// Whether a voice on this scene can be this take's. Re-recording over a scene
+// keeps its id but swaps its video, so the id alone proves nothing. A marker
+// with no video to compare settles only as a crash-recovery one always has.
+const sceneHasTakeVoice = (scene, marker) => {
+  if (!scene?.audioSourceMediaId) return false;
+  if (!marker.targetMediaId) return marker.awaitScene === true;
+  return [scene.screen?.mediaId, scene.camera?.mediaId].some(
+    (m) => m != null && String(m) === String(marker.targetMediaId)
+  );
+};
+
+// The recorder still owes the server this scene's POST, so its absence says nothing yet.
+const scenePostPending = async (sceneId) => {
+  if (!sceneId) return false;
+  try {
+    const key = `pendingScene:${sceneId}`;
+    return Boolean((await chrome.storage.local.get([key]))?.[key]);
+  } catch {
+    return true;
+  }
 };
 
 // Keyed on the marker: one pass at a time per debt. Later passes run again.
 const _inFlight = new Set();
+
+// Set by the background, which owns the telemetry sender this module may not import.
+let _reportPass = null;
+export const setMicRecoveryReporter = (fn) => {
+  _reportPass = typeof fn === "function" ? fn : null;
+};
+
+// A pass that sent nothing repeats its reason on every 5 min alarm for days, so
+// it is reported only when the reason changes.
+const reportPass = async (marker, res) => {
+  if (!_reportPass || res?.reason === "already-ran") return;
+  if (!res?.ran && marker.reportedReason === res?.reason) return;
+  // Not awaited: a slow beacon must not eat the start path's recovery budget.
+  try {
+    Promise.resolve(_reportPass(marker, res)).catch(() => {});
+  } catch {}
+  try {
+    const map = await readMarkerMap();
+    if (!map[marker.sceneId]) return;
+    map[marker.sceneId] = { ...map[marker.sceneId], reportedReason: res?.reason || null };
+    await chrome.storage.local.set({ [MARKER_KEY]: map });
+  } catch {}
+};
 
 const recoverOne = async (marker, opts) => {
   const key = `${marker.sceneId}:${marker.at}`;
@@ -433,7 +521,7 @@ const recoverOne = async (marker, opts) => {
 
 const recoverOneInner = async (marker, { logger, token }) => {
   const key = `${marker.sceneId}:${marker.at}`;
-  const targetSceneId = marker.effectiveSceneId || marker.sceneId;
+  let targetSceneId = marker.effectiveSceneId || marker.sceneId;
   if (Date.now() - (marker.at || 0) > MAX_MARKER_AGE_MS) {
     await clearPendingMicRecovery(marker.sceneId);
     return { ran: false, reason: "stale-marker" };
@@ -464,23 +552,41 @@ const recoverOneInner = async (marker, { logger, token }) => {
   }
 
   // Crash recovery writes this marker before the scene exists, and attaching to
-  // a missing scene reads as settled and clears the voice.
-  if (marker.awaitScene) {
-    const scene = await fetchScene(
-      { projectId: marker.projectId, sceneId: targetSceneId },
-      token
-    );
-    if (!scene) return { ran: false, reason: "scene-not-ready" };
-    // The stop path attached it and was only cut off before cleaning up.
-    // Sending it again would orphan a second copy on Storage.
-    if (scene.audioSourceMediaId) {
-      await clearPendingMicRecovery(marker.sceneId);
-      const live = await chrome.storage.local.get(["recording", "pendingRecording"]);
-      if (!live.recording && !live.pendingRecording) {
-        await store.clear().catch(() => {});
-      }
-      return { ran: false, reason: "already-attached" };
+  // a missing scene reads as settled and clears the voice. Only a scene known to
+  // have been created counts as gone and burns an attempt. A stop-path marker with
+  // no match goes on to the attach, where the server resolves aliases.
+  const project = await fetchProject({ projectId: marker.projectId }, token);
+  // The read is scoped to the signed-in account, so a 404 also means another
+  // account. Only an old marker reads it as the project being gone.
+  const projectGone =
+    project?.gone === true && Date.now() - (marker.at || 0) > PROJECT_GONE_AFTER_MS;
+  let resolvedBy = null;
+  let scene = null;
+  if (projectGone) {
+    await bumpAttempts(marker);
+    return { ran: true, ok: false, reason: "project-gone" };
+  }
+  if (project?.scenes) {
+    const found = findTakeScene(project, marker);
+    if (found) ({ sceneId: targetSceneId, scene, by: resolvedBy } = found);
+  }
+  if (!scene && marker.awaitScene) {
+    if (
+      !project?.scenes ||
+      marker.sceneCreated !== true ||
+      (await scenePostPending(marker.sceneId))
+    ) {
+      return { ran: false, reason: "scene-not-ready" };
     }
+    await bumpAttempts(marker);
+    return { ran: true, ok: false, reason: "scene-gone" };
+  }
+  // The scene already has a voice: the stop path attached it and was cut off
+  // before cleaning up, or the server restored it. Sending ours would only be
+  // refused and orphan a copy on Storage.
+  if (sceneHasTakeVoice(scene, marker)) {
+    await settleAttached(marker, store);
+    return { ran: false, reason: "already-attached", resolvedBy };
   }
 
   // Counted before the attempt, so a crash mid-upload still burns one.
@@ -510,28 +616,37 @@ const recoverOneInner = async (marker, { logger, token }) => {
       targetMediaId: marker.targetMediaId,
       token,
     });
-    // Re-checked even on the start path: the upload can outlast the start's
-    // 15 s budget, and on IDB this is the same shared store the take that
-    // started since is writing its only copy of the voice into.
-    const live = await chrome.storage.local.get(["recording", "pendingRecording"]);
-    if (!live.recording && !live.pendingRecording && !result.foreign) {
-      await store.clear().catch(() => {});
-    }
+    await clearSettledChunks(marker, store, result.foreign);
     await nudgeConfirmAfterMic(marker.sessionId);
     logger.info?.("[micRecovery] recovered separated mic", {
       sceneId: marker.sceneId,
       attached: result.attached,
     });
-    return { ran: true, ok: true, attached: result.attached };
+    return { ran: true, ok: true, attached: result.attached, resolvedBy };
   }
 
+  // already-set only says the scene holds some audio that is not ours. Settled
+  // only if that is a mic on the scene now; other audio leaves our chunks the
+  // only copy of the voice, so it stays a refusal.
+  if (result.reason === "attach-already-set") {
+    const now = await fetchProject({ projectId: marker.projectId }, token);
+    const found = now?.scenes ? findTakeScene(now, { ...marker, effectiveSceneId: targetSceneId }) : null;
+    if (sceneHasTakeVoice(found?.scene, marker)) {
+      await settleAttached(marker, store, result.foreign);
+      return { ran: true, ok: true, attached: false, reason: "already-set", resolvedBy };
+    }
+  }
   if (isPermanent(result.reason)) await clearPendingMicRecovery(marker.sceneId);
   // The bump before the attempt stays only for a crash; a failure with no
   // answer from the server gives it back.
   else if (isServerFailure(result.reason)) await recordServerFailure(marker, result);
   else if (!wasAnswered(result.reason)) await restoreAttempts(marker, result);
-  else if (marker.uploadedMediaId && String(result.reason).startsWith("attach-")) {
-    await dropUploadedMedia(marker);
+  else if (result.reason === "attach-not-separated-audio") {
+    if (marker.uploadedMediaId) await dropUploadedMedia(marker);
+  } else if (String(result.reason).startsWith("attach-") && result.mediaId) {
+    // The media is on Storage whatever the scene said; the next pass attaches
+    // it instead of sending the whole file again and orphaning this one.
+    await keepUploadedMedia(marker, result.mediaId);
   }
   // Reason inline; in the object it arrives collapsed.
   logger.warn?.(`[micRecovery] recovery pass failed: ${result.reason}`, {
@@ -539,11 +654,43 @@ const recoverOneInner = async (marker, { logger, token }) => {
     backend: marker.backend,
     ...result,
   });
-  return { ran: true, ok: false, reason: result.reason };
+  return { ran: true, ok: false, reason: result.reason, resolvedBy };
+};
+
+// The IDB audio store is shared, so it may also hold another take's only copy.
+// Unreadable counts as holding one.
+const storeHoldsOtherTake = async (marker, store) => {
+  if (marker.backend !== "idb") return false;
+  try {
+    const all = (await chrome.storage.local.get(null)) || {};
+    return (await collectMicChunksFor(store, ownChunkTags(marker, all))).foreign;
+  } catch {
+    return true;
+  }
+};
+
+// `foreign` null means the store was not read on the way here.
+const clearSettledChunks = async (marker, store, foreign = null) => {
+  if (foreign ?? (await storeHoldsOtherTake(marker, store))) return;
+  // Re-checked even on the start path: the upload can outlast the start's
+  // 15 s budget, and on IDB this is the same shared store the take that
+  // started since is writing its only copy of the voice into.
+  const live = await chrome.storage.local.get(["recording", "pendingRecording"]);
+  if (live.recording || live.pendingRecording) return;
+  await store.clear().catch(() => {});
+};
+
+const settleAttached = async (marker, store, foreign = null) => {
+  await clearPendingMicRecovery(marker.sceneId);
+  await clearSettledChunks(marker, store, foreign);
+  await nudgeConfirmAfterMic(marker.sessionId);
 };
 
 // The mic is on the scene, so the take's confirm check need not wait for its 1/2/5 min slot.
 // Nothing is cleared here: settle needs the same proof as ever.
+// A hold kept only for the mic is lifted, since settle and Start never look at
+// one again. A take waiting on Bunny goes back to the unconfirmed hold, which
+// settle revisits and releases once Bunny has it.
 const nudgeConfirmAfterMic = async (sessionId) => {
   if (!sessionId) return;
   try {
@@ -552,7 +699,16 @@ const nudgeConfirmAfterMic = async (sessionId) => {
     for (const [key, snap] of Object.entries(all)) {
       if (!key.startsWith("cloudRecorderSession:")) continue;
       if (snap?.opfsSessionId !== sessionId) continue;
-      updates[key] = { ...snap, micAttached: true, nextConfirmAt: Date.now() };
+      let next = { ...snap, micAttached: true, nextConfirmAt: Date.now() };
+      if (snap.holdUntilRecovered === true && snap.heldReason === "mic-unattached") {
+        if (snap.status === "awaiting-confirm") {
+          next = { ...next, heldReason: "unconfirmed" };
+        } else {
+          const { holdUntilRecovered, heldReason, heldAt, ...rest } = next;
+          next = rest;
+        }
+      }
+      updates[key] = next;
     }
     if (!Object.keys(updates).length) return;
     await chrome.storage.local.set(updates);
@@ -616,12 +772,12 @@ export const runMicRecoveryScan = async ({
 
   const results = [];
   for (const marker of markers) {
-    results.push(
-      await recoverOne(marker, {
-        logger,
-        token: screenityToken,
-      })
-    );
+    const res = await recoverOne(marker, {
+      logger,
+      token: screenityToken,
+    });
+    results.push(res);
+    await reportPass(marker, res);
   }
 
   const ran = results.filter((r) => r.ran);

@@ -41,3 +41,9 @@ export const resolveTabCaptureFallback = ({
     shouldMint: !hasStreamId && !minting,
   };
 };
+
+// Region is direct tab capture, never the picker: !isTab alone races isTab=true
+// from `loaded`. Under tabPreferred (our playground page) no tab stream id is
+// minted, so direct capture times out. CloudRecorder routes it the same way.
+export const shouldUseCapturePicker = ({ recordingType, isTab, tabPreferred }) =>
+  Boolean(tabPreferred) || (!isTab && recordingType !== "region");

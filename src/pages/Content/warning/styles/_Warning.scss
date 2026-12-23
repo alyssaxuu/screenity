@@ -95,6 +95,10 @@
   top: auto;
   bottom: 0;
 }
+// Toasts use the same spot; lift the warning clear of a three-line one.
+.container:has(.ToastRoot) .WarningViewport--bottom {
+  bottom: 95px;
+}
 .WarningViewport--bottom .warning-root[data-state="open"] {
   animation: slideInBottom 150ms cubic-bezier(0.16, 1, 0.3, 1);
 }

@@ -40,14 +40,23 @@ export const emitRecordingTelemetry = async (eventType, extra = {}) => {
       "recorderSession",
       "screenityToken",
     ]);
+    // Signed out means nothing is sent: the server only takes this with the
+    // extension token, never the website cookie.
+    if (!snap.screenityToken) return;
     const session = snap.recorderSession || null;
+    // A recovery pass is about an earlier take. With no id of its own it goes
+    // unscoped rather than borrowing the live take's.
+    const unscoped =
+      eventType === "recording_forensic_event" && extra.name === "mic-recovery";
     const recordingSessionId =
       extra.recordingSessionId ||
-      session?.recordingSessionId ||
-      session?.id ||
-      snap.recordingSessionId ||
-      null;
-    if (!recordingSessionId) return;
+      (unscoped
+        ? null
+        : session?.recordingSessionId ||
+          session?.id ||
+          snap.recordingSessionId ||
+          null);
+    if (!recordingSessionId && !unscoped) return;
 
     const screenUploader = session?.tracks?.screen?.uploader || null;
     const cameraUploader = session?.tracks?.camera?.uploader || null;
@@ -60,7 +69,12 @@ export const emitRecordingTelemetry = async (eventType, extra = {}) => {
       // Keyed on the attempt id from the click on, like the beacons.
       eventType === "recording_signals" ||
       (eventType === "recording_forensic_event" &&
-        (extra.name === "cloud-startup-failure" || extra.name === "stale-take-cleared"));
+        (extra.name === "cloud-startup-failure" ||
+          extra.name === "stale-take-cleared" ||
+          extra.name === "start-stuck" ||
+          extra.name === "start-failed" ||
+          // About an earlier take: the live session's ids would mislabel it.
+          extra.name === "mic-recovery"));
     const mediaId =
       extra.mediaId ||
       (isEarlyBeacon
@@ -70,7 +84,10 @@ export const emitRecordingTelemetry = async (eventType, extra = {}) => {
     const extVersion = chrome?.runtime?.getManifest?.()?.version || null;
 
     const requestRecordingId =
-      extra.recordingId || mediaId || recordingSessionId || null;
+      extra.recordingId ||
+      mediaId ||
+      recordingSessionId ||
+      (unscoped ? `mic-recovery:${extra.projectId || "unknown"}` : null);
 
     const body = JSON.stringify({
       recordingId: requestRecordingId,
@@ -102,14 +119,12 @@ export const emitRecordingTelemetry = async (eventType, extra = {}) => {
       "x-screenity-source": "extension",
     };
     if (extVersion) headers["x-screenity-ext-version"] = String(extVersion);
-    if (snap.screenityToken) {
-      headers.Authorization = `Bearer ${snap.screenityToken}`;
-    }
+    headers.Authorization = `Bearer ${snap.screenityToken}`;
 
     const res = await fetch(ENDPOINT, {
       method: "POST",
       headers,
-      credentials: "include",
+      credentials: "omit",
       keepalive: true,
       body,
     });

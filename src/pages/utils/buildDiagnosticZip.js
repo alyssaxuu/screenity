@@ -80,6 +80,18 @@ const FAST_RECORDER_KEYS = [
   "lastCountdownFinishedDecision",
   "lastStartAfterCountdown",
   "lastSubscriptionLoss",
+  // Recorder step log for the last start: requestStart bails, defers, gate timeouts.
+  "streamLifecycleLog",
+  "lastStreamCheckFail",
+  // Start receipt and take-frame drops: name a start-fail with no progress stamp.
+  "recorderStartReceipt",
+  "lastTakeFrameDrop",
+  "activeRecorderTakeId",
+  "claimedOverTakeId",
+  "recordingStartingAt",
+  "lastStartPastWedgedTake",
+  "lastRecordingStartContext",
+  "lastStartAborted",
 ];
 
 // navigator.userAgent is reduced to Chrome/150.0.0.0; only the high-entropy
@@ -212,6 +224,13 @@ export const buildDiagnosticZip = async ({
       width: window.screen.availWidth,
       height: window.screen.availHeight,
       devicePixelRatio: window.devicePixelRatio,
+      // This window's screen only; a bigger capture means another monitor was shared.
+      fullWidth: window.screen.width,
+      fullHeight: window.screen.height,
+      isExtended:
+        typeof window.screen.isExtended === "boolean"
+          ? window.screen.isExtended
+          : null,
     },
     deviceMemory: navigator.deviceMemory || null,
     storage: storageHealth,

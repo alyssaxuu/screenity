@@ -91,7 +91,7 @@ export const sendMessageRecord = (
                 .then(resolve)
                 .catch(reject);
             } else {
-              console.warn(
+              console.log(
                 "sendMessageRecord: no recording tab available",
                 session
                   ? { sessionStatus: session.status, recorderTabId }
