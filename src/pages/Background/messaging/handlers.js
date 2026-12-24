@@ -2068,7 +2068,7 @@ export const setupHandlers = () => {
   registerMessage("load-content-ui", async (message, sender) => {
     const tabId = sender?.tab?.id;
     if (typeof tabId !== "number" || sender.frameId !== 0) return { ok: false };
-    return { ok: await ensureContentUi(tabId) };
+    return { ok: await ensureContentUi(tabId, sender.documentId) };
   });
   registerMessage(
     "recording-complete",

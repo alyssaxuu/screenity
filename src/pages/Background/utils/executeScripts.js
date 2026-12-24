@@ -61,28 +61,43 @@ const waitForContentUi = async (tabId) => {
 
 // Resolves true once the tab's UI takes messages. A UI injected here missed
 // the state pushed when its page loaded, so that is sent again first.
-// Concurrent callers for one tab share a single injection.
-export const ensureContentUi = (tabId) => {
+// Concurrent callers for one tab share a single injection. A new documentId means
+// the page reloaded: the old page's run can't finish, so this one replaces it and
+// answers its callers.
+export const ensureContentUi = (tabId, documentId = null) => {
   if (typeof tabId !== "number") return Promise.resolve(false);
   const pending = contentUiInFlight.get(tabId);
-  if (pending) return pending;
-  const run = (async () => {
-    if (await hasContentScript(tabId)) return true;
-    try {
-      await chrome.scripting.executeScript({
-        target: { tabId },
-        files: [CONTENT_UI_FILE],
-      });
-    } catch {
-      return false;
+  if (pending && (!documentId || pending.documentId === documentId)) {
+    return pending.promise;
+  }
+  const run = { documentId, promise: null, replacedBy: null };
+  const load = async () => {
+    // The run this replaces skips its state sync, so sync even if the UI is up.
+    const present = await hasContentScript(tabId);
+    if (present && !pending) return true;
+    if (!present) {
+      try {
+        await chrome.scripting.executeScript({
+          target: { tabId },
+          files: [CONTENT_UI_FILE],
+        });
+      } catch {
+        return run.replacedBy ? run.replacedBy.promise : false;
+      }
+      const ready = await waitForContentUi(tabId);
+      if (run.replacedBy) return run.replacedBy.promise;
+      if (!ready) return false;
     }
-    if (!(await waitForContentUi(tabId))) return false;
     const { syncTabState } = await import("./syncTabState");
     await syncTabState(tabId, { freshUi: true }).catch(() => {});
     return true;
-  })().finally(() => contentUiInFlight.delete(tabId));
+  };
+  run.promise = load().finally(() => {
+    if (contentUiInFlight.get(tabId) === run) contentUiInFlight.delete(tabId);
+  });
+  if (pending) pending.replacedBy = run;
   contentUiInFlight.set(tabId, run);
-  return run;
+  return run.promise;
 };
 
 // Pings first: a blind send to a loading tab hangs instead of erroring, which

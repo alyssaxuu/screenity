@@ -698,6 +698,7 @@ const ContentState = (props) => {
         "pendingRecordingAt",
         "recording",
         "restarting",
+        "onboarding",
       ]);
       if (snap.pendingRecording || snap.recording || snap.restarting) {
         reportIgnoredStartClick({
@@ -772,6 +773,13 @@ const ContentState = (props) => {
           })
           .catch(() => {});
       };
+      // The shortcut can start over the Welcome screen. Dismiss it as its button
+      // does, or desktopCapture refuses the start.
+      if (snap.onboarding) {
+        const dismissed = { onboarding: false, showProSplash: false };
+        await chrome.storage.local.set({ ...dismissed, firstTimePro: false });
+        setContentState((prev) => ({ ...prev, ...dismissed }));
+      }
       chrome.storage.local.set({
         pendingRecording: true,
         pendingRecordingAt: Date.now(),

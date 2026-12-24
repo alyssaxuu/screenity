@@ -959,6 +959,19 @@ export const setupHandlers = () => {
     }));
   });
 
+  registerMessage("onboarding-blocked", (message) => {
+    setStartFlowOutcome("cancelled", { error: "onboarding-active" });
+    setContentState((prev) => ({
+      ...prev,
+      showExtension: true,
+      showPopup: true,
+      onboarding: true,
+      pendingRecording: false,
+      preparingRecording: false,
+      ...(message?.region ? { regionFrameKey: (prev.regionFrameKey || 0) + 1 } : {}),
+    }));
+  });
+
   registerMessage("start-stream", () => {
     const state = getState();
     if (

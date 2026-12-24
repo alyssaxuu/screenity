@@ -11,6 +11,23 @@ const CLOUD_FEATURES_ENABLED =
 // Content asks the gate moments before it sends desktop-capture.
 const PRO_GATE_REUSE_MS = 60 * 1000;
 
+// Left pending, a refused start shows "Starting" until the watchdog fails it at 60s.
+const refuseStart = async (request, message) => {
+  await chrome.storage.local.set({ pendingRecording: false });
+  // No id means content's claim failed; an id-less release would drop
+  // whatever claim is current, possibly another tab's start.
+  if (request?.claimedId) {
+    await releaseAttemptClaim(request.claimedId).catch(() => {});
+  }
+  if (typeof request?.initiatingTabId === "number") {
+    // A region start sent its crop target first, so its picker may be open.
+    sendMessageTab(request.initiatingTabId, {
+      ...message,
+      region: Boolean(request?.region),
+    }).catch(() => {});
+  }
+};
+
 export const desktopCapture = async (request) => {
   perfMark("BG.desktopCapture.enter", {
     region: Boolean(request?.region),
@@ -27,6 +44,7 @@ export const desktopCapture = async (request) => {
     console.log(
       "[Screenity][desktopCapture] blocked: onboarding active",
     );
+    await refuseStart(request, { type: "onboarding-blocked" });
     return;
   }
 
@@ -39,20 +57,7 @@ export const desktopCapture = async (request) => {
   }).catch(() => ({ blocked: false }));
   if (gate.blocked) {
     perfMark("BG.desktopCapture.blocked-by-pro-gate");
-    await chrome.storage.local.set({ pendingRecording: false });
-    // No id means content's claim failed; an id-less release would drop
-    // whatever claim is current, possibly another tab's start.
-    if (request?.claimedId) {
-      await releaseAttemptClaim(request.claimedId).catch(() => {});
-    }
-    if (typeof request?.initiatingTabId === "number") {
-      // A region start sent its crop target first, so its picker may be open.
-      sendMessageTab(request.initiatingTabId, {
-        type: "pro-gate-blocked",
-        verdict: gate,
-        region: Boolean(request?.region),
-      }).catch(() => {});
-    }
+    await refuseStart(request, { type: "pro-gate-blocked", verdict: gate });
     return;
   }
 
